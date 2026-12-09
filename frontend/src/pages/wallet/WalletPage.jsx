@@ -1,0 +1,216 @@
+import React, { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { ShieldCheck } from 'lucide-react';
+import PageHeader from '../../components/layout/PageHeader.jsx';
+import DataTable from '../../components/tables/DataTable.jsx';
+import StatusBadge from '../../components/common/StatusBadge.jsx';
+import { MoneyDisplay, WalletBalanceCard } from '../../components/common/MoneyDisplay.jsx';
+import { FormSelect, SearchInput, DateRangeFilter } from '../../components/forms/FormControls.jsx';
+import { useMemberApp } from '../../context/MemberAppContext.jsx';
+
+const PAGE_SIZE = 7;
+
+const SOURCE_LABELS = {
+  COMMISSION: 'واریز پورسانت دوره',
+  RETAIL_PROFIT: 'سود خرده‌فروشی سفارش',
+  WALLET_TOP_UP: 'شارژ کیف پول',
+  ORDER_PAYMENT: 'پرداخت سفارش از کیف پول',
+  PAYOUT: 'تسویه برداشت وجه',
+};
+
+export default function WalletPage() {
+  const navigate = useNavigate();
+  const { wallet, transactions, payoutRequests } = useMemberApp();
+
+  const [typeFilter, setTypeFilter] = useState('ALL');
+  const [sourceFilter, setSourceFilter] = useState('ALL');
+  const [monthFilter, setMonthFilter] = useState('');
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+
+  const pendingPayoutAmount = useMemo(
+    () =>
+      payoutRequests
+        .filter((p) => p.status === 'PENDING' || p.status === 'APPROVED')
+        .reduce((sum, p) => sum + p.amount, 0),
+    [payoutRequests]
+  );
+
+  const filteredTransactions = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return transactions.filter((tx) => {
+      if (typeFilter !== 'ALL' && tx.type !== typeFilter) return false;
+      if (sourceFilter !== 'ALL' && tx.sourceType !== sourceFilter) return false;
+      if (monthFilter && !tx.createdAt.startsWith(monthFilter)) return false;
+      if (q) {
+        return (
+          tx.id.toLowerCase().includes(q) ||
+          tx.description.toLowerCase().includes(q) ||
+          (tx.sourceRef || '').toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+  }, [transactions, typeFilter, sourceFilter, monthFilter, search]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredTransactions.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pagedData = filteredTransactions.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+
+  const columns = [
+    {
+      key: 'id',
+      label: 'شناسه تراکنش',
+      render: (row) => (
+        <span className="font-numeric text-xs font-medium text-[#152238]" dir="ltr">
+          {row.id}
+        </span>
+      ),
+    },
+    {
+      key: 'type',
+      label: 'نوع تراکنش',
+      render: (row) => <StatusBadge status={row.type} />,
+    },
+    {
+      key: 'amount',
+      label: 'مبلغ',
+      render: (row) => (
+        <MoneyDisplay
+          amount={row.type === 'CREDIT' ? row.amount : -row.amount}
+          showSign
+          size="sm"
+          tone={row.type === 'CREDIT' ? 'success' : 'danger'}
+        />
+      ),
+    },
+    {
+      key: 'balanceAfter',
+      label: 'موجودی پس از تراکنش',
+      render: (row) => <MoneyDisplay amount={row.balanceAfter} size="sm" />,
+    },
+    {
+      key: 'sourceType',
+      label: 'نوع منبع',
+      render: (row) => (
+        <span className="text-xs font-medium text-[#182230]">
+          {SOURCE_LABELS[row.sourceType] || row.sourceType}
+        </span>
+      ),
+    },
+    {
+      key: 'description',
+      label: 'شرح تراکنش',
+      render: (row) => (
+        <span className="text-xs text-[#64748B] max-w-xs block truncate" title={row.description}>
+          {row.description}
+        </span>
+      ),
+    },
+    {
+      key: 'createdAt',
+      label: 'تاریخ ثبت',
+      render: (row) => <span className="font-numeric text-xs text-[#64748B]">{row.createdAt}</span>,
+    },
+  ];
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="کیف پول من"
+        subtitle="موجودی واقعی ثبت‌شده در کیف پول عضو و دفتر کل تاریخچه تراکنش‌های مالی."
+      />
+
+      <WalletBalanceCard
+        balance={wallet.balance}
+        pendingPayoutAmount={pendingPayoutAmount}
+        onTopUp={() => navigate('/wallet/top-up')}
+        onRequestPayout={() => navigate('/payouts')}
+      />
+
+      {/* Immutable Ledger Notice */}
+      <div className="bg-white border border-[#E3E8F0] rounded-xl p-4 flex items-start gap-2.5 text-xs text-[#64748B]">
+        <ShieldCheck className="w-4 h-4 text-[#159B76] shrink-0 mt-0.5" />
+        <span>
+          تراکنش‌های کیف پول اسناد مالی تغییرناپذیر هستند؛ امکان ویرایش یا حذف رکوردهای تاریخی وجود ندارد و تمام تغییرات صرفاً از طریق ثبت تراکنش جدید در سرور انجام می‌شود.
+        </span>
+      </div>
+
+      {/* Filters */}
+      <div className="bg-white border border-[#E3E8F0] rounded-xl p-4 space-y-4">
+        <div className="flex flex-wrap items-center gap-2">
+          {[
+            { id: 'ALL', label: 'همه تراکنش‌ها' },
+            { id: 'CREDIT', label: 'واریز (CREDIT)' },
+            { id: 'DEBIT', label: 'برداشت (DEBIT)' },
+          ].map((btn) => (
+            <button
+              key={btn.id}
+              type="button"
+              onClick={() => {
+                setTypeFilter(btn.id);
+                setPage(1);
+              }}
+              className={`h-9 px-3.5 rounded-lg text-xs font-medium transition-colors ${
+                typeFilter === btn.id
+                  ? 'bg-[#3867E8] text-white'
+                  : 'bg-[#F5F7FB] text-[#64748B] hover:text-[#182230]'
+              }`}
+            >
+              {btn.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 pt-2 border-t border-[#E3E8F0] items-end">
+          <SearchInput
+            value={search}
+            onChange={(v) => {
+              setSearch(v);
+              setPage(1);
+            }}
+            placeholder="جستجو در شناسه یا شرح تراکنش..."
+            ariaLabel="جستجوی تراکنش‌های کیف پول"
+          />
+          <FormSelect
+            id="tx-source-filter"
+            value={sourceFilter}
+            onChange={(e) => {
+              setSourceFilter(e.target.value);
+              setPage(1);
+            }}
+            options={[
+              { value: 'ALL', label: 'همه منابع تراکنش' },
+              { value: 'COMMISSION', label: 'واریز پورسانت دوره' },
+              { value: 'RETAIL_PROFIT', label: 'سود خرده‌فروشی سفارش' },
+              { value: 'WALLET_TOP_UP', label: 'شارژ کیف پول' },
+              { value: 'ORDER_PAYMENT', label: 'پرداخت سفارش از کیف پول' },
+              { value: 'PAYOUT', label: 'تسویه برداشت وجه' },
+            ]}
+          />
+          <DateRangeFilter
+            fromDate={monthFilter}
+            onFromChange={(v) => {
+              setMonthFilter(v);
+              setPage(1);
+            }}
+          />
+        </div>
+      </div>
+
+      <DataTable
+        columns={columns}
+        data={pagedData}
+        emptyTitle="تراکنشی با این فیلتر یافت نشد"
+        emptyDescription="فیلتر نوع تراکنش، منبع یا دوره زمانی را تغییر دهید."
+        pagination={{
+          currentPage: safePage,
+          totalPages,
+          totalItems: filteredTransactions.length,
+          pageSize: PAGE_SIZE,
+          onPageChange: setPage,
+        }}
+      />
+    </div>
+  );
+}

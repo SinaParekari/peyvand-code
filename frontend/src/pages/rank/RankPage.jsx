@@ -1,0 +1,179 @@
+import React, { useMemo } from 'react';
+import { Award, TrendingUp, BarChart3, History, Info } from 'lucide-react';
+import PageHeader from '../../components/layout/PageHeader.jsx';
+import StatCard from '../../components/common/StatCard.jsx';
+import DataTable from '../../components/tables/DataTable.jsx';
+import { networkService } from '../../services/memberServices.js';
+import { calculateRankProgress } from '../../utils/orderMath.js';
+import { formatNumber } from '../../utils/formatters.js';
+
+export default function RankPage() {
+  const rankData = useMemo(() => networkService.getRankData(), []);
+
+  const historyColumns = [
+    {
+      key: 'cycleLabel',
+      label: 'چرخه ماهانه',
+      render: (row) => <span className="font-semibold text-[#182230]">{row.cycleLabel}</span>,
+    },
+    {
+      key: 'rankAchieved',
+      label: 'رتبه کسب‌شده (اسنپ‌شات)',
+      render: (row) => <span className="font-medium text-[#3867E8]">{row.rankAchieved}</span>,
+    },
+    {
+      key: 'snapshotDate',
+      label: 'تاریخ ثبت اسنپ‌شات',
+      render: (row) => <span className="font-numeric text-xs text-[#64748B]">{row.snapshotDate}</span>,
+    },
+    {
+      key: 'pbv',
+      label: 'حجم شخصی (PBV)',
+      render: (row) => (
+        <span className="font-numeric font-medium text-[#182230]">{formatNumber(row.pbv)} BV</span>
+      ),
+    },
+    {
+      key: 'teamVolume',
+      label: 'حجم تیم (TV)',
+      render: (row) => (
+        <span className="font-numeric font-medium text-[#19A995]">
+          {formatNumber(row.teamVolume)} BV
+        </span>
+      ),
+    },
+    {
+      key: 'activeLegs',
+      label: 'شاخه‌های مستقیم فعال',
+      render: (row) => <span className="font-numeric text-[#182230]">{row.activeLegs} شاخه</span>,
+    },
+  ];
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="رتبه من"
+        subtitle="وضعیت رتبه فعلی، شاخص‌های حجم فروش دوره جاری، پیشرفت به سوی رتبه بعدی و اسنپ‌شات‌های تاریخی."
+      />
+
+      {/* Current Rank Overview */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <StatCard
+          label="رتبه فعلی شما"
+          value={rankData.currentRank.name}
+          subtext={`سطح ${rankData.currentRank.tierLevel} · تثبیت‌شده از ${rankData.currentRank.achievedSince}`}
+          icon={Award}
+          accent="navy"
+        />
+        <StatCard
+          label="رتبه دوره جاری"
+          value={rankData.currentPeriodRank.name}
+          subtext={rankData.currentPeriodRank.cycleLabel}
+          icon={TrendingUp}
+          accent="royal"
+        />
+        <StatCard
+          label="حجم فروش شخصی دوره (PBV)"
+          value={<span className="font-numeric text-[#19A995]">{formatNumber(rankData.currentPeriodRank.pbv)} BV</span>}
+          subtext={`رتبه قبلی: ${rankData.previousRank.name}`}
+          icon={BarChart3}
+          accent="teal"
+        />
+        <StatCard
+          label="حجم فروش کل تیم (Team Volume)"
+          value={<span className="font-numeric">{formatNumber(rankData.currentPeriodRank.teamVolume)} BV</span>}
+          subtext={`${rankData.currentPeriodRank.activeDirectLegs} شاخه مستقیم فعال در دوره جاری`}
+          icon={BarChart3}
+          accent="success"
+        />
+      </div>
+
+      {/* Progress Toward Next Rank */}
+      <section className="bg-white border border-[#E3E8F0] rounded-xl p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-[#E3E8F0]">
+          <div>
+            <h2 className="text-base font-semibold text-[#182230]">
+              پیشرفت به سوی رتبه بعدی: <span className="text-[#3867E8]">{rankData.nextRank.name}</span>
+            </h2>
+            <p className="text-xs text-[#64748B] mt-1">
+              شاخص‌های مورد نیاز برای ارتقا در پایان چرخه ماهانه جاری
+            </p>
+          </div>
+          <span className="text-xs text-[#64748B] font-numeric">
+            {rankData.currentPeriodRank.cycleLabel}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+          {rankData.nextRank.requirements.map((req) => {
+            const percent = calculateRankProgress(req.current, req.target);
+            const remaining = Math.max(0, req.target - req.current);
+
+            return (
+              <div key={req.id} className="p-4 rounded-xl bg-[#F5F7FB] border border-[#E3E8F0] space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="text-xs font-semibold text-[#182230] leading-snug">
+                    {req.label}
+                  </span>
+                  <span className="text-xs font-bold font-numeric text-[#3867E8] shrink-0">
+                    {percent}٪
+                  </span>
+                </div>
+
+                <div
+                  role="progressbar"
+                  aria-valuenow={percent}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label={req.label}
+                  className="w-full h-2.5 rounded-full bg-[#E3E8F0] overflow-hidden"
+                >
+                  <div
+                    style={{ width: `${percent}%` }}
+                    className={`h-full rounded-full transition-all ${
+                      percent >= 100 ? 'bg-[#159B76]' : 'bg-[#3867E8]'
+                    }`}
+                  />
+                </div>
+
+                <div className="flex items-center justify-between text-xs text-[#64748B]">
+                  <span className="font-numeric">
+                    فعلی: <strong className="text-[#182230]">{formatNumber(req.current)}</strong> {req.unit}
+                  </span>
+                  <span className="font-numeric">
+                    هدف: <strong className="text-[#182230]">{formatNumber(req.target)}</strong> {req.unit}
+                  </span>
+                </div>
+
+                <p className="text-[11px] text-[#64748B]">
+                  {remaining === 0
+                    ? 'شرط این شاخص تکمیل شده است.'
+                    : `باقی‌مانده تا تکمیل: ${formatNumber(remaining)} ${req.unit}`}
+                </p>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Historical Rank Snapshots */}
+      <section className="space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <History className="w-4 h-4 text-[#152238]" />
+            <h2 className="text-base font-semibold text-[#182230]">تاریخچه اسنپ‌شات‌های رتبه</h2>
+          </div>
+        </div>
+
+        <div className="bg-white border border-[#E3E8F0] rounded-xl p-4 flex items-start gap-2.5 text-xs text-[#64748B] leading-relaxed">
+          <Info className="w-4 h-4 text-[#3867E8] shrink-0 mt-0.5" />
+          <span>
+            سوابق زیر به صورت <strong>اسنپ‌شات‌های تاریخی ذخیره‌شده</strong> در پایان هر چرخه ماهانه نگهداری می‌شوند و در صورت تغییر تنظیمات رتبه‌بندی در آینده، مجدداً بازمحاسبه نمی‌گردند.
+          </span>
+        </div>
+
+        <DataTable columns={historyColumns} data={rankData.historySnapshots} />
+      </section>
+    </div>
+  );
+}

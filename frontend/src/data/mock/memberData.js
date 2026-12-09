@@ -1,0 +1,51 @@
+export const INITIAL_MEMBER_PROFILE = {
+  id: 'mem-10482',
+  memberCode: 'PYV-10482',
+  username: 'sara.mohammadi',
+  fullName: 'سارا محمدی',
+  phone: '09123487612',
+  email: 'sara.mohammadi@example.ir',
+  city: 'تهران',
+  province: 'تهران',
+  address: 'تهران، سعادت‌آباد، بلوار فرهنگ، پلاک ۳۲، واحد ۴',
+  nationalIdMasked: '001****842',
+  accountStatus: 'ACTIVE',
+  registrationDate: '1403/04/18',
+  currentRank: 'مدیر فروش نقره‌ای',
+  currentRankCode: 'SILVER_MANAGER',
+  referralCode: 'SARA-PYV-482',
+  referralLink: 'https://peyvand.ir/ref/SARA-PYV-482',
+  sponsor: {
+    memberCode: 'PYV-10094',
+    fullName: 'مهرداد کاظمی',
+    username: 'mehrdad.kazemi',
+    rank: 'مدیر اجرایی طلایی',
+  },
+};
+
+export const INITIAL_NOTIFICATIONS = [
+  {
+    id: 'notif-1',
+    title: 'نهایی‌سازی دوره پورسانت آبان ۱۴۰۵',
+    description: 'پورسانت چرخه آبان ۱۴۰۵ محاسبه شد و مبلغ 4,620,000 تومان به کیف پول واریز گردید.',
+    date: '1405/08/28',
+    read: false,
+    route: '/commissions',
+  },
+  {
+    id: 'notif-2',
+    title: 'تحویل موفق سفارش ORD-1405-0841',
+    description: 'سفارش مشتری مریم حسینی تحویل شد و سود خرده‌فروشی در صف واریز به کیف پول قرار گرفت.',
+    date: '1405/08/26',
+    read: false,
+    route: '/orders/ORD-1405-0841',
+  },
+  {
+    id: 'notif-3',
+    title: 'عضویت جدید در سطح اول شبکه',
+    description: 'پارسا نوری با کد معرف شما در شبکه پیوند ثبت‌نام کرد.',
+    date: '1405/08/23',
+    read: true,
+    route: '/network',
+  },
+];

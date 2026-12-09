@@ -1,0 +1,526 @@
+import React, { useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import {
+  Wallet,
+  Percent,
+  TrendingUp,
+  Clock,
+  Users,
+  Network,
+  Award,
+  BarChart3,
+  ShoppingBag,
+  Plus,
+  UserPlus,
+  ArrowDownLeft,
+  ArrowUpLeft,
+  ChevronLeft,
+} from 'lucide-react';
+import PageHeader from '../../components/layout/PageHeader.jsx';
+import StatCard from '../../components/common/StatCard.jsx';
+import StatusBadge from '../../components/common/StatusBadge.jsx';
+import { MoneyDisplay } from '../../components/common/MoneyDisplay.jsx';
+import { Tabs } from '../../components/common/Modal.jsx';
+import { EmptyState } from '../../components/common/FeedbackStates.jsx';
+import CustomerFormModal from '../../components/customers/CustomerFormModal.jsx';
+import { useMemberApp } from '../../context/MemberAppContext.jsx';
+import { useToast } from '../../context/ToastContext.jsx';
+import { commissionService, networkService } from '../../services/memberServices.js';
+import { MONTHLY_PERFORMANCE_SERIES } from '../../data/mock/financeNetworkData.js';
+import { countNetworkSubtree } from '../../utils/orderMath.js';
+import { formatNumber } from '../../utils/formatters.js';
+
+function CompactPerformanceChart({ series }) {
+  const maxCommission = Math.max(...series.map((s) => s.commission), 1);
+  const topScaleMillions = Math.ceil(maxCommission / 1000000);
+  const scaleMax = topScaleMillions * 1000000;
+
+  return (
+    <div className="bg-white border border-[#E3E8F0] rounded-xl p-5 flex-1 flex flex-col justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <div>
+          <h2 className="text-sm font-semibold text-[#182230]">روند پورسانت و سود خرده‌فروشی ۶ دوره اخیر</h2>
+          <p className="text-xs text-[#64748B] mt-0.5">بر حسب میلیون تومان در کنار حجم فروش شخصی (PBV)</p>
+        </div>
+        <div className="flex items-center gap-4 text-xs text-[#64748B]">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-sm bg-[#3867E8]" />
+            پورسانت دوره
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-sm bg-[#19A995]" />
+            سود خرده‌فروشی
+          </span>
+        </div>
+      </div>
+
+      <div className="relative">
+        {/* Subtle horizontal scale reference lines */}
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 flex flex-col justify-between pointer-events-none pb-0.5"
+        >
+          {[topScaleMillions, Math.round((topScaleMillions / 2) * 10) / 10, 0].map((tick) => (
+            <div key={tick} className="flex items-center gap-2">
+              <span className="text-[10px] font-numeric text-[#94A3B8] w-7 text-end shrink-0" dir="ltr">
+                {tick}M
+              </span>
+              <span className="flex-1 border-t border-dashed border-[#E3E8F0]" />
+            </div>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-6 gap-2 sm:gap-3 items-end h-44 pt-5 ps-9 border-b border-[#E3E8F0] relative z-10">
+          {series.map((item) => {
+            const commH = Math.max(12, Math.round((item.commission / scaleMax) * 100));
+            const retailH = Math.max(8, Math.round((item.retailProfit / scaleMax) * 100));
+            const commM = (item.commission / 1000000).toFixed(1);
+            return (
+              <div key={item.cycle} className="flex flex-col items-center h-full justify-end gap-1">
+                <span className="text-[10px] font-numeric font-medium text-[#64748B]" dir="ltr">
+                  {commM}M
+                </span>
+                <div className="w-full flex items-end justify-center gap-1 h-full">
+                  <div
+                    title={`پورسانت ${item.cycle}: ${formatNumber(item.commission)} تومان`}
+                    style={{ height: `${commH}%` }}
+                    className="w-3 sm:w-4 rounded-t bg-[#3867E8] transition-all"
+                  />
+                  <div
+                    title={`سود خرده‌فروشی ${item.cycle}: ${formatNumber(item.retailProfit)} تومان`}
+                    style={{ height: `${retailH}%` }}
+                    className="w-3 sm:w-4 rounded-t bg-[#19A995] transition-all"
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-6 gap-2 sm:gap-3 ps-9 mt-2.5">
+        {series.map((item) => (
+          <div key={item.cycle} className="text-center">
+            <p className="text-xs font-medium text-[#182230]">{item.cycle}</p>
+            <p className="text-[11px] text-[#64748B] font-numeric mt-0.5">{item.pbv} BV</p>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export default function DashboardPage() {
+  const navigate = useNavigate();
+  const { profile, orders, wallet, transactions, payoutRequests, addCustomer } = useMemberApp();
+  const { showToast } = useToast();
+
+  const [activityTab, setActivityTab] = useState('orders');
+  const [customerModalOpen, setCustomerModalOpen] = useState(false);
+
+  const networkTree = useMemo(() => networkService.getTree(), []);
+  const rankData = useMemo(() => networkService.getRankData(), []);
+  const commissions = useMemo(() => commissionService.getCommissions(), []);
+
+  const networkStats = useMemo(() => countNetworkSubtree(networkTree), [networkTree]);
+
+  const pendingPayouts = useMemo(
+    () => payoutRequests.filter((p) => p.status === 'PENDING' || p.status === 'APPROVED'),
+    [payoutRequests]
+  );
+
+  const salesStats = useMemo(() => {
+    const total = orders.length;
+    const pending = orders.filter((o) => o.status === 'PENDING').length;
+    const delivered = orders.filter((o) => o.status === 'DELIVERED').length;
+    const cancelled = orders.filter((o) => o.status === 'CANCELLED').length;
+    return { total, pending, delivered, cancelled };
+  }, [orders]);
+
+  const recentRegistrations = useMemo(() => {
+    const list = [];
+    const walk = (node) => {
+      if (node.level > 0) list.push(node);
+      (node.children || []).forEach(walk);
+    };
+    walk(networkTree);
+    return list.sort((a, b) => (a.joinDate < b.joinDate ? 1 : -1)).slice(0, 5);
+  }, [networkTree]);
+
+  const handleQuickAddCustomer = (formValues) => {
+    const created = addCustomer(formValues);
+    setCustomerModalOpen(false);
+    showToast({
+      title: 'مشتری جدید ثبت شد',
+      description: `${created?.fullName || formValues.fullName} به فهرست مشتریان شما اضافه شد.`,
+      type: 'success',
+    });
+  };
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title={`سلام، ${profile.fullName}`}
+        subtitle="خلاصه عملکرد مالی، وضعیت شبکه و سفارش‌های دوره آبان ۱۴۰۵"
+        actions={
+          <Link
+            to="/orders/create"
+            className="h-10 px-4 rounded-lg bg-[#3867E8] hover:bg-[#2c55cc] text-white text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap"
+          >
+            <Plus className="w-4 h-4" />
+            <span>ثبت سفارش جدید</span>
+          </Link>
+        }
+      />
+
+      {/* Quick Actions Strip */}
+      <section aria-label="دسترسی سریع" className="bg-white border border-[#E3E8F0] rounded-xl p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span className="text-xs font-semibold text-[#64748B]">اقدامات سریع عملیات عضو</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              to="/orders/create"
+              className="h-9 px-3.5 rounded-lg bg-[#3867E8]/10 text-[#254EC0] hover:bg-[#3867E8]/15 text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+            >
+              <ShoppingBag className="w-3.5 h-3.5" />
+              <span>ایجاد سفارش جدید</span>
+            </Link>
+            <button
+              type="button"
+              onClick={() => setCustomerModalOpen(true)}
+              className="h-9 px-3.5 rounded-lg bg-[#F5F7FB] border border-[#E3E8F0] text-[#182230] hover:border-[#3867E8]/40 text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+            >
+              <UserPlus className="w-3.5 h-3.5 text-[#3867E8]" />
+              <span>افزودن مشتری</span>
+            </button>
+            <Link
+              to="/wallet/top-up"
+              className="h-9 px-3.5 rounded-lg bg-[#F5F7FB] border border-[#E3E8F0] text-[#182230] hover:border-[#3867E8]/40 text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+            >
+              <ArrowDownLeft className="w-3.5 h-3.5 text-[#159B76]" />
+              <span>شارژ کیف پول</span>
+            </Link>
+            <Link
+              to="/payouts"
+              className="h-9 px-3.5 rounded-lg bg-[#F5F7FB] border border-[#E3E8F0] text-[#182230] hover:border-[#3867E8]/40 text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+            >
+              <ArrowUpLeft className="w-3.5 h-3.5 text-[#E6A23C]" />
+              <span>درخواست برداشت</span>
+            </Link>
+            <Link
+              to="/network"
+              className="h-9 px-3.5 rounded-lg bg-[#19A995]/10 text-[#0F7668] hover:bg-[#19A995]/18 text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+            >
+              <Network className="w-3.5 h-3.5" />
+              <span>مشاهده شبکه</span>
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      {/* Financial Overview */}
+      <section aria-labelledby="financial-overview-heading">
+        <div className="flex items-center justify-between mb-3">
+          <h2 id="financial-overview-heading" className="text-sm font-semibold text-[#182230]">
+            نمای کلی مالی
+          </h2>
+          <Link to="/wallet" className="text-xs font-medium text-[#3867E8] hover:underline inline-flex items-center gap-1">
+            <span>جزئیات کیف پول</span>
+            <ChevronLeft className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          <StatCard
+            label="موجودی فعلی کیف پول"
+            value={<MoneyDisplay amount={wallet.balance} size="lg" />}
+            subtext="قابل استفاده برای ثبت سفارش یا درخواست برداشت"
+            icon={Wallet}
+            accent="navy"
+          />
+          <StatCard
+            label="مجموع پورسانت آخرین دوره نهایی‌شده"
+            value={<MoneyDisplay amount={wallet.latestFinalizedCommission} size="lg" tone="royal" />}
+            subtext="چرخه آبان ۱۴۰۵ · واریزشده به کیف پول"
+            icon={Percent}
+            accent="royal"
+          />
+          <StatCard
+            label="کل سود خرده‌فروشی واریزشده به کیف پول"
+            value={<MoneyDisplay amount={wallet.totalRetailProfitCredited} size="lg" tone="success" />}
+            subtext="حاصل از سفارش‌های تحویل‌شده با لینک پرداخت عمومی"
+            icon={TrendingUp}
+            accent="success"
+          />
+          <StatCard
+            label="درخواست‌های برداشت در انتظار"
+            value={
+              <span className="font-numeric">
+                {pendingPayouts.length}{' '}
+                <span className="text-xs font-normal text-[#64748B]">درخواست</span>
+              </span>
+            }
+            subtext={
+              pendingPayouts.length > 0
+                ? `مجموع: ${formatNumber(pendingPayouts.reduce((s, p) => s + p.amount, 0))} تومان`
+                : 'درخواست بازی ثبت نشده است'
+            }
+            icon={Clock}
+            accent="warning"
+          />
+        </div>
+      </section>
+
+      {/* Network & Sales Overview */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+        <section className="xl:col-span-6 space-y-3" aria-labelledby="network-overview-heading">
+          <div className="flex items-center justify-between">
+            <h2 id="network-overview-heading" className="text-sm font-semibold text-[#182230]">
+              نمای کلی شبکه و رتبه
+            </h2>
+            <Link to="/network" className="text-xs font-medium text-[#3867E8] hover:underline inline-flex items-center gap-1">
+              <span>درخت شبکه</span>
+              <ChevronLeft className="w-3.5 h-3.5" />
+            </Link>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <StatCard
+              label="معرفی‌های مستقیم"
+              value={<span className="font-numeric">{networkTree.children.length} نفر</span>}
+              subtext="اعضای سطح اول ثبت‌شده با کد معرف شما"
+              icon={Users}
+              accent="teal"
+            />
+            <StatCard
+              label="کل اعضای شبکه زیرمجموعه"
+              value={<span className="font-numeric">{networkStats.totalMembers} نفر</span>}
+              subtext={`${networkStats.activeMembers} عضو فعال در ${networkStats.maxDepth} سطح`}
+              icon={Network}
+              accent="teal"
+            />
+            <StatCard
+              label="رتبه فعلی شما"
+              value={rankData.currentRank.name}
+              subtext={`دستاورد از تاریخ ${rankData.currentRank.achievedSince}`}
+              icon={Award}
+              accent="royal"
+            />
+            <StatCard
+              label="حجم فروش شخصی دوره جاری (PBV)"
+              value={<span className="font-numeric text-[#19A995]">{rankData.currentPeriodRank.pbv} BV</span>}
+              subtext={`هدف رتبه بعدی: ${rankData.nextRank.requirements[0].target} BV`}
+              icon={BarChart3}
+              accent="navy"
+            />
+          </div>
+        </section>
+
+        <section className="xl:col-span-6 space-y-3" aria-labelledby="sales-overview-heading">
+          <div className="flex items-center justify-between">
+            <h2 id="sales-overview-heading" className="text-sm font-semibold text-[#182230]">
+              نمای کلی سفارش‌ها
+            </h2>
+            <Link to="/orders" className="text-xs font-medium text-[#3867E8] hover:underline inline-flex items-center gap-1">
+              <span>مشاهده همه سفارش‌ها</span>
+              <ChevronLeft className="w-3.5 h-3.5" />
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="bg-white border border-[#E3E8F0] rounded-xl p-4">
+              <p className="text-xs text-[#64748B]">کل سفارش‌ها</p>
+              <p className="mt-2 text-xl font-bold font-numeric text-[#182230]">{salesStats.total}</p>
+            </div>
+            <div className="bg-white border border-[#E3E8F0] rounded-xl p-4">
+              <p className="text-xs text-[#64748B]">در انتظار پرداخت</p>
+              <p className="mt-2 text-xl font-bold font-numeric text-[#A56A0F]">{salesStats.pending}</p>
+            </div>
+            <div className="bg-white border border-[#E3E8F0] rounded-xl p-4">
+              <p className="text-xs text-[#64748B]">تحویل‌شده</p>
+              <p className="mt-2 text-xl font-bold font-numeric text-[#159B76]">{salesStats.delivered}</p>
+            </div>
+            <div className="bg-white border border-[#E3E8F0] rounded-xl p-4">
+              <p className="text-xs text-[#64748B]">لغوشده</p>
+              <p className="mt-2 text-xl font-bold font-numeric text-[#64748B]">{salesStats.cancelled}</p>
+            </div>
+          </div>
+
+          <CompactPerformanceChart series={MONTHLY_PERFORMANCE_SERIES} />
+        </section>
+      </div>
+
+      {/* Recent Activity Section */}
+      <section className="bg-white border border-[#E3E8F0] rounded-xl overflow-hidden">
+        <div className="px-5 pt-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold text-[#182230]">فعالیت‌های اخیر</h2>
+            <p className="text-xs text-[#64748B] mt-0.5">
+              آخرین سفارش‌ها، تراکنش‌های کیف پول، رکوردهای پورسانت و عضویت‌های مجاز شبکه
+            </p>
+          </div>
+        </div>
+
+        <div className="px-5 mt-2">
+          <Tabs
+            activeTab={activityTab}
+            onChange={setActivityTab}
+            tabs={[
+              { id: 'orders', label: 'سفارش‌های اخیر', count: Math.min(orders.length, 5) },
+              { id: 'transactions', label: 'تراکنش‌های کیف پول', count: Math.min(transactions.length, 5) },
+              { id: 'commissions', label: 'پورسانت‌های اخیر', count: Math.min(commissions.length, 5) },
+              { id: 'network', label: 'عضویت‌های جدید شبکه', count: recentRegistrations.length },
+            ]}
+          />
+        </div>
+
+        <div className="p-5">
+          {activityTab === 'orders' && (
+            orders.length === 0 ? (
+              <EmptyState
+                title="سفارشی ثبت نشده است"
+                description="اولین سفارش مشتری خود را از طریق ویزارد ثبت سفارش ایجاد کنید."
+              />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-start border-collapse">
+                  <thead>
+                    <tr className="border-b border-[#E3E8F0] text-xs text-[#64748B]">
+                      <th className="pb-2.5 text-start font-semibold">شماره سفارش</th>
+                      <th className="pb-2.5 text-start font-semibold">مشتری</th>
+                      <th className="pb-2.5 text-start font-semibold">تاریخ</th>
+                      <th className="pb-2.5 text-start font-semibold">مبلغ مشتری</th>
+                      <th className="pb-2.5 text-start font-semibold">وضعیت</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E3E8F0] text-sm">
+                    {orders.slice(0, 5).map((ord) => (
+                      <tr
+                        key={ord.id}
+                        onClick={() => navigate(`/orders/${ord.id}`)}
+                        className="hover:bg-[#F5F7FB] cursor-pointer transition-colors"
+                      >
+                        <td className="py-3 font-numeric font-medium text-[#3867E8]" dir="ltr">
+                          {ord.id}
+                        </td>
+                        <td className="py-3 font-medium text-[#182230]">{ord.customerName}</td>
+                        <td className="py-3 font-numeric text-xs text-[#64748B]">{ord.createdAt}</td>
+                        <td className="py-3">
+                          <MoneyDisplay amount={ord.totalRetailPrice} size="sm" />
+                        </td>
+                        <td className="py-3">
+                          <StatusBadge status={ord.status} />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
+          )}
+
+          {activityTab === 'transactions' && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-start border-collapse">
+                <thead>
+                  <tr className="border-b border-[#E3E8F0] text-xs text-[#64748B]">
+                    <th className="pb-2.5 text-start font-semibold">شناسه تراکنش</th>
+                    <th className="pb-2.5 text-start font-semibold">نوع</th>
+                    <th className="pb-2.5 text-start font-semibold">شرح</th>
+                    <th className="pb-2.5 text-start font-semibold">مبلغ</th>
+                    <th className="pb-2.5 text-start font-semibold">تاریخ</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E3E8F0] text-sm">
+                  {transactions.slice(0, 5).map((tx) => (
+                    <tr key={tx.id} className="hover:bg-[#F5F7FB]/60">
+                      <td className="py-3 font-numeric text-xs text-[#64748B]" dir="ltr">
+                        {tx.id}
+                      </td>
+                      <td className="py-3">
+                        <StatusBadge status={tx.type} />
+                      </td>
+                      <td className="py-3 text-[#182230] max-w-md truncate">{tx.description}</td>
+                      <td className="py-3">
+                        <MoneyDisplay
+                          amount={tx.type === 'CREDIT' ? tx.amount : -tx.amount}
+                          showSign
+                          size="sm"
+                          tone={tx.type === 'CREDIT' ? 'success' : 'danger'}
+                        />
+                      </td>
+                      <td className="py-3 font-numeric text-xs text-[#64748B]">{tx.createdAt}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {activityTab === 'commissions' && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-start border-collapse">
+                <thead>
+                  <tr className="border-b border-[#E3E8F0] text-xs text-[#64748B]">
+                    <th className="pb-2.5 text-start font-semibold">شناسه</th>
+                    <th className="pb-2.5 text-start font-semibold">نوع پورسانت</th>
+                    <th className="pb-2.5 text-start font-semibold">دوره</th>
+                    <th className="pb-2.5 text-start font-semibold">مبلغ محاسبه‌شده</th>
+                    <th className="pb-2.5 text-start font-semibold">وضعیت واریز به کیف پول</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E3E8F0] text-sm">
+                  {commissions.slice(0, 5).map((item) => (
+                    <tr
+                      key={item.id}
+                      onClick={() => navigate('/commissions')}
+                      className="hover:bg-[#F5F7FB] cursor-pointer"
+                    >
+                      <td className="py-3 font-numeric text-xs text-[#64748B]" dir="ltr">
+                        {item.id}
+                      </td>
+                      <td className="py-3 font-medium text-[#182230]">{item.typeLabel}</td>
+                      <td className="py-3 text-xs text-[#64748B]">{item.cycleLabel}</td>
+                      <td className="py-3">
+                        <MoneyDisplay amount={item.amount} size="sm" tone="royal" />
+                      </td>
+                      <td className="py-3">
+                        <StatusBadge status={item.walletCreditStatus} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {activityTab === 'network' && (
+            <div className="divide-y divide-[#E3E8F0]">
+              {recentRegistrations.map((member) => (
+                <div
+                  key={member.id}
+                  className="py-3 flex flex-wrap items-center justify-between gap-3"
+                >
+                  <div>
+                    <p className="text-sm font-semibold text-[#182230]">{member.fullName}</p>
+                    <p className="text-xs text-[#64748B] mt-0.5">
+                      سطح {member.level} · حامی مستقیم: {member.sponsorName} · رتبه: {member.rank}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className="text-xs text-[#64748B] font-numeric">{member.joinDate}</span>
+                    <StatusBadge status={member.status} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+
+      <CustomerFormModal
+        open={customerModalOpen}
+        onClose={() => setCustomerModalOpen(false)}
+        onSubmit={handleQuickAddCustomer}
+      />
+    </div>
+  );
+}

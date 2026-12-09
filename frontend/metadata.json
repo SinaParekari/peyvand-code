@@ -1,0 +1,6 @@
+{
+  "name": "PEYVAND — پنل اعضای پیوند",
+  "description": "پلتفرم مدیریت شبکه فروش و عملیات اعضای پیوند (PEYVAND) با رابط کاربری راست‌به‌چپ فارسی.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
