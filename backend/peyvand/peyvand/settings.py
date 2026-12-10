@@ -46,7 +46,8 @@ INSTALLED_APPS = [
     "rest_framework",
     "phonenumber_field",
     "user",
-    "MLMConfig"
+    "MLMConfig",
+    "Member",
 ]
 
 MIDDLEWARE = [
