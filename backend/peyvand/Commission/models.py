@@ -1,4 +1,4 @@
-
+from django.conf import settings
 from django.conf import settings
 from django.core.validators import RegexValidator
 from django.db import models
@@ -76,6 +76,7 @@ class MonthlyCommissionCycle(models.Model):
     def __str__(self):
         return f"{self.period} - {self.status}"
 
+#TODO :
 """
 ### MonthlyCommissionCycle – Model & Service Layer Rules
 
@@ -193,6 +194,7 @@ class MemberMonthlySnapshot(models.Model):
     def __str__(self):
         return f"{self.member_id} - {self.cycle.period}"
 
+#TODO :
 """
 ### MemberMonthlySnapshot – Model & Service Layer Rules
 
@@ -229,4 +231,224 @@ class MemberMonthlySnapshot(models.Model):
 - A completed cycle must preserve all member performance and qualification data.
 - Historical reports must use MemberMonthlySnapshot rather than current MemberProfile values.
 - Recalculations of completed cycles must use an explicit correction process.
+"""
+
+class CommissionEntry(models.Model):
+
+    class CommissionType(models.TextChoices):
+        UNILEVEL = "UNILEVEL", "Unilevel"
+        MATCHING_BONUS = "MATCHING_BONUS", "Matching Bonus"
+        RANK_BONUS = "RANK_BONUS", "Rank Bonus"
+
+    class Status(models.TextChoices):
+        PENDING = "PENDING", "Pending"
+        APPROVED = "APPROVED", "Approved"
+        PAID = "PAID", "Paid"
+        CANCELLED = "CANCELLED", "Cancelled"
+
+    member = models.ForeignKey(
+        "Member.MemberProfile",
+        on_delete=models.PROTECT,
+        related_name="commission_entries",
+    )
+
+    cycle = models.ForeignKey(
+        "MonthlyCommissionCycle",
+        on_delete=models.PROTECT,
+        related_name="commission_entries",
+    )
+
+    commission_type = models.CharField(
+        max_length=20,
+        choices=CommissionType.choices,
+    )
+
+    amount = models.DecimalField(
+        max_digits=16,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+
+    calculation_base = models.DecimalField(
+        max_digits=16,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(Decimal("0"))],
+    )
+
+    rate = models.DecimalField(
+        max_digits=7,
+        decimal_places=6,
+        null=True,
+        blank=True,
+        validators=[
+            MinValueValidator(Decimal("0")),
+        ],
+    )
+
+    level = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+    )
+
+    source_member = models.ForeignKey(
+        "MemberProfile",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="generated_commissions",
+    )
+
+    source_order = models.ForeignKey(
+        "Order",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="commission_entries",
+    )
+
+    rank_snapshot = models.JSONField(default=dict)
+
+    calculation_details = models.JSONField(default=dict)
+
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.PENDING,
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+        constraints = [
+            # Amount must be positive
+            models.CheckConstraint(
+                condition=Q(amount__gt=0),
+                name="commission_amount_gt_zero",
+            ),
+
+            # Rate must be between 0 and 1
+            models.CheckConstraint(
+                condition=(
+                        Q(rate__isnull=True)
+                        | Q(rate__gte=0, rate__lte=1)
+                ),
+                name="commission_rate_valid",
+            ),
+
+            # One Unilevel commission per receiver/order/level/cycle
+            models.UniqueConstraint(
+                fields=["member", "cycle", "source_order", "level"],
+                condition=Q(commission_type="UNILEVEL"),
+                name="unique_unilevel_commission",
+            ),
+
+            # One Matching Bonus per member/cycle
+            models.UniqueConstraint(
+                fields=["member", "cycle"],
+                condition=Q(commission_type="MATCHING_BONUS"),
+                name="unique_matching_bonus_per_cycle",
+            ),
+
+            # One Rank Bonus per member/cycle
+            models.UniqueConstraint(
+                fields=["member", "cycle"],
+                condition=Q(commission_type="RANK_BONUS"),
+                name="unique_rank_bonus_per_cycle",
+            ),
+
+            # UNILEVEL requires its source information
+            models.CheckConstraint(
+                condition=(
+                        ~Q(commission_type="UNILEVEL")
+                        | Q(
+                    source_order__isnull=False,
+                    source_member__isnull=False,
+                    calculation_base__isnull=False,
+                    rate__isnull=False,
+                    level__in=[1, 2, 3],
+                )
+                ),
+                name="unilevel_source_data_required",
+            ),
+
+            # MATCHING_BONUS requires its calculation base and rate
+            models.CheckConstraint(
+                condition=(
+                        ~Q(commission_type="MATCHING_BONUS")
+                        | Q(
+                    calculation_base__isnull=False,
+                    rate__isnull=False,
+                    level__isnull=True,
+                    source_order__isnull=True,
+                    source_member__isnull=True,
+                )
+                ),
+                name="matching_bonus_data_valid",
+            ),
+
+            # RANK_BONUS must not have Unilevel-specific source fields
+            models.CheckConstraint(
+                condition=(
+                        ~Q(commission_type="RANK_BONUS")
+                        | Q(
+                    level__isnull=True,
+                    source_order__isnull=True,
+                    source_member__isnull=True,
+                )
+                ),
+                name="rank_bonus_data_valid",
+            ),
+        ]
+
+    def __str__(self):
+        return (
+            f"{self.member_id} - "
+            f"{self.commission_type} - "
+            f"{self.amount}"
+        )
+
+#TODO :
+"""
+### CommissionEntry – Model & Service Layer Rules
+
+**Model Layer**
+
+1. Use TextChoices for commission types and statuses.
+2. Use PROTECT for member, cycle, source_member, and source_order relationships.
+3. Store all monetary values using DecimalField.
+4. Enforce positive commission amounts using database constraints.
+5. Store historical rank information in rank_snapshot JSONField.
+6. Use calculation_details only for additional calculation information and audit context.
+7. Keep receiver (member) separate from activity source (source_member).
+8. Enforce commission uniqueness using type-specific UniqueConstraints.
+9. UNILEVEL entries must have source_order, source_member, calculation_base, rate, and level.
+10. MATCHING_BONUS entries must have calculation_base and rate.
+11. RANK_BONUS entries must preserve the applicable rank snapshot.
+12. Use default=dict for JSONField.
+
+**Service Layer**
+
+1. Calculate all commission amounts on the backend using Decimal.
+2. Never accept commission amounts or calculation rates directly from frontend input.
+3. Use the configuration snapshot of the corresponding commission cycle.
+4. Generate UNILEVEL commissions only for eligible source orders and valid uplines.
+5. Generate MATCHING_BONUS from eligible direct members' UNILEVEL commission entries.
+6. Generate RANK_BONUS based on the rank earned in the corresponding cycle.
+7. Prevent duplicate commission generation during retries and concurrent execution.
+8. Validate commission status transitions.
+9. Do not allow direct modification of finalized commission records.
+10. Use adjustment or reversal records to correct finalized financial results.
+11. Preserve calculation inputs and source references for auditability.
+12. Ensure commission creation and order-cycle assignment are transactionally consistent.
+
+**Historical Integrity**
+
+- Never recalculate completed historical commissions using current configuration.
+- Never silently modify commission amounts after approval or payment.
+- Preserve the original commission record when a correction is required.
+- Keep a clear audit trail for every financial adjustment.
 """
