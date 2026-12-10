@@ -48,7 +48,8 @@ INSTALLED_APPS = [
     "user",
     "MLMConfig",
     "Member",
-    "CustomerContact"
+    "CustomerContact",
+    "Product"
 ]
 
 MIDDLEWARE = [

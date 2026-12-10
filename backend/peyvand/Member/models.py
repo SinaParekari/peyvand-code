@@ -107,7 +107,7 @@ class MemberProfile(models.Model):
     class Meta:
         verbose_name = "Member Profile"
         verbose_name_plural = "Member Profiles"
-        ordering = ["-created_at"]
+        # ordering = ["-created_at"]
 
     def __str__(self):
         return f"Member: {self.user}"
@@ -161,7 +161,7 @@ class SponsorChangeLog(models.Model):
     class Meta:
         verbose_name = "Sponsor Change Log"
         verbose_name_plural = "Sponsor Change Logs"
-        ordering = ["-created_at"]
+        # ordering = ["-created_at"]
 
         indexes = [
             models.Index(

@@ -34,7 +34,7 @@ class CustomerContact(models.Model):
     class Meta:
         verbose_name = "Customer Contact"
         verbose_name_plural = "Customer Contacts"
-        ordering = ["-created_at"]
+        # ordering = ["-created_at"]
 
         constraints = [
             models.UniqueConstraint(
