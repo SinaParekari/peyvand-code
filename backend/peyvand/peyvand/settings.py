@@ -44,6 +44,8 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     # Third-party
     "rest_framework",
+    "phonenumber_field",
+
 ]
 
 MIDDLEWARE = [
@@ -57,6 +59,10 @@ MIDDLEWARE = [
 ]
 
 ROOT_URLCONF = 'peyvand.urls'
+
+AUTH_USER_MODEL = "user.User"
+
+PHONENUMBER_DEFAULT_REGION = "IR"
 
 TEMPLATES = [
     {
