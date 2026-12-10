@@ -24,6 +24,7 @@ class MemberProfile(models.Model):
         related_name="member_profile",
     )
 
+    #the code will be generated in service layer
     referral_code = models.CharField(
         max_length=20,
         unique=True,
@@ -44,6 +45,7 @@ class MemberProfile(models.Model):
         editable=False,
     )
 
+    #depth from root
     tree_depth = models.PositiveSmallIntegerField(
         default=0,
         db_index=True,
@@ -109,3 +111,65 @@ class MemberProfile(models.Model):
 
     def __str__(self):
         return f"Member: {self.user}"
+
+class SponsorChangeLog(models.Model):
+
+    member = models.ForeignKey(
+        "MemberProfile",
+        on_delete=models.PROTECT,
+        related_name="sponsor_change_logs",
+    )
+
+    old_sponsor = models.ForeignKey(
+        "MemberProfile",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="previous_sponsor_logs",
+    )
+
+    new_sponsor = models.ForeignKey(
+        "MemberProfile",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="new_sponsor_logs",
+    )
+
+    old_tree_path = models.CharField(
+        max_length=500,
+    )
+
+    new_tree_path = models.CharField(
+        max_length=500,
+    )
+
+    changed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="sponsor_changes_made",
+    )
+
+    reason = models.TextField(
+        blank=True,
+    )
+
+    created_at = models.DateTimeField(
+        auto_now_add=True,
+    )
+
+    class Meta:
+        verbose_name = "Sponsor Change Log"
+        verbose_name_plural = "Sponsor Change Logs"
+        ordering = ["-created_at"]
+
+        indexes = [
+            models.Index(
+                fields=["member", "-created_at"],
+                name="sponsor_log_member_date_idx",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Sponsor change for {self.member}"
+
