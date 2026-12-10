@@ -9,6 +9,7 @@ from django.db.models import Q
 
 class MLMSystemConfig(models.Model):
 
+    #minimum personal buy value for qualify for commission
     min_monthly_pbv = models.DecimalField(
         max_digits=12,
         decimal_places=2,
@@ -16,6 +17,7 @@ class MLMSystemConfig(models.Model):
         validators=[MinValueValidator(Decimal("0"))],
     )
 
+    #minimum payout request
     min_payout_amount = models.DecimalField(
         max_digits=12,
         decimal_places=2,
@@ -23,11 +25,13 @@ class MLMSystemConfig(models.Model):
         validators=[MinValueValidator(Decimal("0"))],
     )
 
+    #inactive user after this amount of months
     inactivity_threshold_months = models.PositiveSmallIntegerField(
         default=3,
         validators=[MinValueValidator(1)],
     )
 
+    #we have bonus for qualified members
     matching_bonus_rate = models.DecimalField(
         max_digits=5,
         decimal_places=4,
@@ -38,6 +42,7 @@ class MLMSystemConfig(models.Model):
         ],
     )
 
+    # we will have three level depth for a member that will get commission from them
     unilevel_rates = models.JSONField(
         default=dict,
     )
@@ -47,6 +52,7 @@ class MLMSystemConfig(models.Model):
         validators=[MinValueValidator(1)],
     )
 
+    #we will have just one active config
     is_active = models.BooleanField(
         default=True,
     )
@@ -124,12 +130,14 @@ class RankTierConfig(models.Model):
         validators=[MinValueValidator(0)],
     )
 
+    #GROUP PV : sum of subset members pv
     required_group_bv = models.DecimalField(
         max_digits=12,
         decimal_places=2,
         validators=[MinValueValidator(0)],
     )
 
+    # minimum active subset members
     required_qualified_frontline = models.PositiveSmallIntegerField(
         validators=[MinValueValidator(0)],
     )
