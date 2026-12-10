@@ -73,9 +73,8 @@ class Order(models.Model):
         blank=True,
     )
 
-    #TODO : Create Cycles
     commission_cycle = models.ForeignKey(
-        "Cycles.MonthlyCommissionCycle",
+        "Commission.MonthlyCommissionCycle",
         on_delete=models.PROTECT,
         null=True,
         blank=True,

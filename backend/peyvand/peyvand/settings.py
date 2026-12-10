@@ -50,7 +50,8 @@ INSTALLED_APPS = [
     "Member",
     "CustomerContact",
     "Product",
-    "Order"
+    "Order",
+    "Commission"
 ]
 
 MIDDLEWARE = [
