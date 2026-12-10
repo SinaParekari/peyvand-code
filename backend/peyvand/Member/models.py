@@ -24,7 +24,7 @@ class MemberProfile(models.Model):
         related_name="member_profile",
     )
 
-    #the code will be generated in service layer
+    #TODO: the code will be generated in service layer
     referral_code = models.CharField(
         max_length=20,
         unique=True,
