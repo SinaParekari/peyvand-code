@@ -408,6 +408,96 @@ def change_sponsor(
 
     return log
 
+@transaction.atomic
+def activate_member(
+    member: MemberProfile,
+    actor: User,
+    reason: str | None = None,
+) -> MemberProfile:
+    """
+    Activate a member's membership.
+
+    Only approved members can be activated.
+    """
+
+    # 1. Validate actor
+    if actor is None:
+        raise ValidationError("Actor is required.")
+
+    if not actor.is_active:
+        raise ValidationError("Actor must be active.")
+
+    # 2. Validate and lock member
+    if member is None:
+        raise ValidationError("Member is required.")
+
+    try:
+        member = MemberProfile.objects.select_for_update().get(
+            pk=member.pk
+        )
+    except MemberProfile.DoesNotExist:
+        raise ValidationError("Member does not exist.")
+
+    # 3. Check approval status
+    if member.approval_status != MemberProfile.ApprovalStatus.APPROVED:
+        raise ValidationError(
+            "Only approved members can be activated."
+        )
+
+    # 4. Prevent unnecessary changes
+    if member.membership_status == MemberProfile.MembershipStatus.ACTIVE:
+        raise ValidationError("Member is already active.")
+
+    # 5. Activate membership
+    member.membership_status = MemberProfile.MembershipStatus.ACTIVE
+
+    member.save(
+        update_fields=["membership_status", "updated_at"]
+    )
+
+    return member
+
+@transaction.atomic
+def deactivate_member(
+    member: MemberProfile,
+    actor: User,
+    reason: str | None = None,
+) -> MemberProfile:
+    """
+    Deactivate a member's membership.
+    """
+
+    # 1. Validate actor
+    if actor is None:
+        raise ValidationError("Actor is required.")
+
+    if not actor.is_active:
+        raise ValidationError("Actor must be active.")
+
+    # 2. Validate and lock member
+    if member is None:
+        raise ValidationError("Member is required.")
+
+    try:
+        member = MemberProfile.objects.select_for_update().get(
+            pk=member.pk
+        )
+    except MemberProfile.DoesNotExist:
+        raise ValidationError("Member does not exist.")
+
+    # 3. Prevent unnecessary changes
+    if member.membership_status == MemberProfile.MembershipStatus.INACTIVE:
+        raise ValidationError("Member is already inactive.")
+
+    # 4. Deactivate membership
+    member.membership_status = MemberProfile.MembershipStatus.INACTIVE
+
+    member.save(
+        update_fields=["membership_status", "updated_at"]
+    )
+
+    return member
+
 
 
 
