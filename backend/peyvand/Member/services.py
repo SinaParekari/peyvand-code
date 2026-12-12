@@ -2,6 +2,7 @@
 import secrets
 import string
 from user.models import User
+from datetime import date
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
@@ -166,11 +167,6 @@ def create_member(
     return member
 
 #TODO : got lots of thing to do
-
-from datetime import date
-
-
-
 
 @transaction.atomic
 def change_sponsor(
