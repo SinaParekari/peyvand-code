@@ -53,6 +53,7 @@ INSTALLED_APPS = [
     "Order",
     "Commission",
     "Wallet",
+    "Payment",
 ]
 
 MIDDLEWARE = [
