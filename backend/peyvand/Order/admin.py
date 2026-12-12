@@ -1,3 +1,233 @@
+
 from django.contrib import admin
 
-# Register your models here.
+from .models import Order, OrderItem
+
+
+class OrderItemInline(admin.TabularInline):
+    model = OrderItem
+    extra = 0
+    can_delete = False
+    show_change_link = True
+
+    fields = (
+        "product",
+        "quantity",
+        "unit_member_price",
+        "unit_retail_price",
+        "unit_profit",
+        "unit_bv",
+        "total_member_price",
+        "total_retail_price",
+        "total_profit",
+        "total_bv",
+        "product_snapshot",
+    )
+
+    readonly_fields = fields
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(Order)
+class OrderAdmin(admin.ModelAdmin):
+
+    list_display = (
+        "order_number",
+        "member",
+        "customer",
+        "status",
+        "payment_method",
+        "total_member_price",
+        "total_profit",
+        "total_bv",
+        "tracking_code",
+        "created_at",
+    )
+
+    list_filter = (
+        "status",
+        "payment_method",
+        "profit_settlement_method",
+        "commission_cycle",
+        "created_at",
+    )
+
+    search_fields = (
+        "order_number",
+        "member__user__phone_number",
+        "member__referral_code",
+        "customer__full_name",
+        "customer__phone_number",
+        "recipient_name",
+        "recipient_phone",
+        "tracking_code",
+    )
+
+    ordering = ("-created_at",)
+    list_per_page = 25
+    date_hierarchy = "created_at"
+
+    list_select_related = (
+        "member",
+        "member__user",
+        "customer",
+        "commission_cycle",
+    )
+
+    inlines = (OrderItemInline,)
+
+    fieldsets = (
+        ("Order Information", {
+            "fields": (
+                "order_number",
+                "member",
+                "customer",
+                "status",
+            )
+        }),
+
+        ("Payment Information", {
+            "fields": (
+                "payment_method",
+                "profit_settlement_method",
+                "public_payment_token",
+            )
+        }),
+
+        ("Financial Information", {
+            "fields": (
+                "total_member_price",
+                "total_retail_price",
+                "total_profit",
+                "total_bv",
+            )
+        }),
+
+        ("Shipping Information", {
+            "fields": (
+                "recipient_name",
+                "recipient_phone",
+                "shipping_address",
+                "shipping_postal_code",
+                "tracking_code",
+            )
+        }),
+
+        ("Commission Information", {
+            "fields": (
+                "commission_cycle",
+            )
+        }),
+
+        ("Order Timeline", {
+            "fields": (
+                "paid_at",
+                "shipped_at",
+                "delivered_at",
+                "cancelled_at",
+            )
+        }),
+
+        ("Timestamps", {
+            "fields": (
+                "created_at",
+                "updated_at",
+            )
+        }),
+    )
+
+    readonly_fields = (
+        "order_number",
+        "member",
+        "customer",
+        "status",
+        "payment_method",
+        "profit_settlement_method",
+        "public_payment_token",
+        "total_member_price",
+        "total_retail_price",
+        "total_profit",
+        "total_bv",
+        "recipient_name",
+        "recipient_phone",
+        "shipping_address",
+        "shipping_postal_code",
+        "tracking_code",
+        "commission_cycle",
+        "paid_at",
+        "shipped_at",
+        "delivered_at",
+        "cancelled_at",
+        "created_at",
+        "updated_at",
+    )
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(OrderItem)
+class OrderItemAdmin(admin.ModelAdmin):
+
+    list_display = (
+        "order",
+        "product",
+        "quantity",
+        "unit_member_price",
+        "unit_retail_price",
+        "total_member_price",
+        "total_profit",
+        "total_bv",
+    )
+
+    list_filter = (
+        "order__status",
+    )
+
+    search_fields = (
+        "order__order_number",
+        "order__member__user__phone_number",
+        "order__customer__full_name",
+        "product_snapshot__name",
+    )
+
+    ordering = ("-order__created_at",)
+    list_per_page = 25
+
+    list_select_related = (
+        "order",
+        "product",
+        "order__member",
+        "order__customer",
+    )
+
+    fields = (
+        "order",
+        "product",
+        "quantity",
+        "unit_member_price",
+        "unit_retail_price",
+        "unit_profit",
+        "unit_bv",
+        "total_member_price",
+        "total_retail_price",
+        "total_profit",
+        "total_bv",
+        "product_snapshot",
+    )
+
+    readonly_fields = fields
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
