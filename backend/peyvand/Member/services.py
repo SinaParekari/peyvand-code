@@ -35,6 +35,108 @@ def generate_referral_code():
 
     raise RuntimeError("Could not generate a unique referral code.")
 
+def validate_member_hierarchy(
+    member: MemberProfile | None,
+    proposed_sponsor: MemberProfile | None = None,
+    max_depth: int = MAX_TREE_DEPTH,
+) -> None:
+    """
+    Validate a proposed member position in the Unilevel hierarchy.
+
+    member=None means a new member is being created.
+    This function does not modify the database.
+    """
+
+    # 1. Validate max_depth.
+    if max_depth < 0:
+        raise ValidationError("Maximum depth cannot be negative.")
+
+    # 2. Validate the existing member, if provided.
+    if member is not None:
+        if member.pk is None:
+            raise ValidationError("Member must already exist in the database.")
+
+        if not MemberProfile.objects.filter(pk=member.pk).exists():
+            raise ValidationError("Member does not exist.")
+
+    # 3. Validate the proposed sponsor, if provided.
+    if proposed_sponsor is not None:
+        if proposed_sponsor.pk is None:
+            raise ValidationError("Sponsor must exist in the database.")
+
+        try:
+            proposed_sponsor = MemberProfile.objects.get(
+                pk=proposed_sponsor.pk
+            )
+        except MemberProfile.DoesNotExist:
+            raise ValidationError("Proposed sponsor does not exist.")
+
+    # 4. A member cannot sponsor itself.
+    if (
+        member is not None
+        and proposed_sponsor is not None
+        and member.pk == proposed_sponsor.pk
+    ):
+        raise ValidationError("A member cannot be their own sponsor.")
+
+    # 5. Check whether the proposed sponsor is a descendant.
+    if member is not None and proposed_sponsor is not None:
+
+        current = proposed_sponsor
+        visited = set()
+
+        while current is not None:
+
+            if current.pk in visited:
+                raise ValidationError(
+                    "An existing cycle was detected in the hierarchy."
+                )
+
+            visited.add(current.pk)
+
+            if current.pk == member.pk:
+                raise ValidationError(
+                    "A member cannot be sponsored by one of their descendants."
+                )
+
+            current = current.sponsor
+
+    # 6. Calculate the member's new depth.
+    new_member_depth = (
+        proposed_sponsor.tree_depth + 1
+        if proposed_sponsor is not None
+        else 0
+    )
+
+    # 7. Check the proposed member depth.
+    if new_member_depth > max_depth:
+        raise ValidationError(
+            f"Maximum hierarchy depth is {max_depth}."
+        )
+
+    # 8. Check the deepest descendant after moving the member.
+    if member is not None:
+
+        deepest_descendant = (
+            MemberProfile.objects
+            .filter(tree_path__startswith=member.tree_path)
+            .order_by("-tree_depth")
+            .first()
+        )
+
+        if deepest_descendant is not None:
+
+            subtree_height = (
+                deepest_descendant.tree_depth - member.tree_depth
+            )
+
+            new_deepest_depth = new_member_depth + subtree_height
+
+            if new_deepest_depth > max_depth:
+                raise ValidationError(
+                    "Moving this member would exceed the maximum "
+                    f"hierarchy depth of {max_depth}."
+                )
 
 @transaction.atomic
 def create_member(
@@ -42,7 +144,6 @@ def create_member(
     profile_data: dict,
     password: str,
     sponsor: MemberProfile | None = None,
-    actor: User | None = None,
 ) -> MemberProfile:
     """
     Create a User and its MemberProfile.
@@ -61,7 +162,6 @@ def create_member(
     if not user_data.get("phone_number"):
         raise ValidationError("Phone number is required.")
 
-    # Role and privileged fields must not be controlled by input.
     protected_user_fields = {
         "id",
         "username",
@@ -86,6 +186,7 @@ def create_member(
         "tree_path",
         "tree_depth",
         "approval_status",
+        "membership_status",
         "approved_by",
         "approved_at",
         "created_at",
@@ -97,7 +198,7 @@ def create_member(
             "Profile data contains protected fields."
         )
 
-    # 4. Validate sponsor and lock its row
+    # 4. Lock and validate sponsor
     if sponsor is not None:
 
         try:
@@ -117,18 +218,21 @@ def create_member(
                 "Sponsor must have an active membership."
             )
 
-        tree_depth = sponsor.tree_depth + 1
+    # 5. Validate hierarchy
+    validate_member_hierarchy(
+        member=None,
+        proposed_sponsor=sponsor,
+        max_depth=MAX_TREE_DEPTH,
+    )
 
-    else:
-        tree_depth = 0
+    # 6. Calculate tree depth
+    tree_depth = (
+        sponsor.tree_depth + 1
+        if sponsor is not None
+        else 0
+    )
 
-    # 5. Check maximum tree depth
-    if tree_depth > MAX_TREE_DEPTH:
-        raise ValidationError(
-            f"Maximum referral depth is {MAX_TREE_DEPTH}."
-        )
-
-    # 6. Create User
+    # 7. Create User
     phone_number = user_data.pop("phone_number")
 
     user = User.objects.create_user(
@@ -141,10 +245,10 @@ def create_member(
         **user_data,
     )
 
-    # 7. Generate referral code
+    # 8. Generate referral code
     referral_code = generate_referral_code()
 
-    # 8. Create MemberProfile
+    # 9. Create MemberProfile
     member = MemberProfile.objects.create(
         user=user,
         sponsor=sponsor,
@@ -156,7 +260,7 @@ def create_member(
         **profile_data,
     )
 
-    # 9. Calculate Materialized Path
+    # 10. Calculate Materialized Path
     if sponsor is None:
         member.tree_path = f"/{member.pk}/"
     else:
@@ -166,8 +270,6 @@ def create_member(
 
     return member
 
-#TODO : got lots of thing to do
-
 @transaction.atomic
 def change_sponsor(
     member: MemberProfile | None = None,
@@ -176,7 +278,6 @@ def change_sponsor(
     reason: str | None = None,
     effective_from: date | None = None,
 ) -> SponsorChangeLog:
-
     """
     Change the sponsor of a member and transfer its entire subtree.
 
@@ -195,8 +296,11 @@ def change_sponsor(
         raise ValidationError("Member is required.")
 
     try:
-        member = MemberProfile.objects.select_for_update().get(
-            pk=member.pk
+        member = (
+            MemberProfile.objects
+            .select_for_update()
+            .select_related("sponsor")
+            .get(pk=member.pk)
         )
     except MemberProfile.DoesNotExist:
         raise ValidationError("Member does not exist.")
@@ -211,41 +315,31 @@ def change_sponsor(
         except MemberProfile.DoesNotExist:
             raise ValidationError("New sponsor does not exist.")
 
-        if new_sponsor.pk == member.pk:
-            raise ValidationError(
-                "A member cannot be their own sponsor."
-            )
-
-        if new_sponsor.approval_status != "APPROVED":
+        if new_sponsor.approval_status != MemberProfile.ApprovalStatus.APPROVED:
             raise ValidationError(
                 "New sponsor must be approved."
             )
 
-        if new_sponsor.membership_status != "ACTIVE":
+        if new_sponsor.membership_status != MemberProfile.MembershipStatus.ACTIVE:
             raise ValidationError(
-                "New sponsor must be active."
+                "New sponsor must have an active membership."
             )
 
-        # 4. Prevent circular relationship
-        if new_sponsor.tree_path.startswith(member.tree_path):
-            raise ValidationError(
-                "Cannot assign a descendant as sponsor."
-            )
-
-    # 5. Store old values
+    # 4. Prevent unnecessary changes
     old_sponsor = member.sponsor
-    old_path = member.tree_path
-    old_depth = member.tree_depth
 
-    # 6. Prevent unnecessary changes
     if old_sponsor == new_sponsor:
         raise ValidationError(
             "Member already has this sponsor."
         )
 
-    # 7. Lock entire subtree
+    # 5. Lock entire subtree
+    old_path = member.tree_path
+    old_depth = member.tree_depth
+
     descendants = list(
-        MemberProfile.objects.select_for_update()
+        MemberProfile.objects
+        .select_for_update()
         .filter(tree_path__startswith=old_path)
         .order_by("tree_depth", "pk")
     )
@@ -255,7 +349,14 @@ def change_sponsor(
             "Member tree structure is inconsistent."
         )
 
-    # 8. Calculate new base path and depth
+    # 6. Validate proposed hierarchy
+    validate_member_hierarchy(
+        member=member,
+        proposed_sponsor=new_sponsor,
+        max_depth=MAX_TREE_DEPTH,
+    )
+
+    # 7. Calculate new base path and depth
     if new_sponsor is None:
         new_base_path = f"/{member.pk}/"
         new_base_depth = 0
@@ -264,21 +365,7 @@ def change_sponsor(
         new_base_path = f"{new_sponsor.tree_path}{member.pk}/"
         new_base_depth = new_sponsor.tree_depth + 1
 
-    # 9. Validate maximum depth
-    subtree_height = max(
-        item.tree_depth - old_depth
-        for item in descendants
-    )
-
-    if new_base_depth + subtree_height > MAX_TREE_DEPTH:
-        raise ValidationError(
-            f"Moving this subtree exceeds maximum depth "
-            f"({MAX_TREE_DEPTH})."
-        )
-
-    # 10. Update paths and depths
-    new_tree_path = new_base_path
-
+    # 8. Update paths and depths
     for item in descendants:
 
         relative_path = item.tree_path[len(old_path):]
@@ -292,9 +379,9 @@ def change_sponsor(
         if item.pk == member.pk:
             item.sponsor = new_sponsor
 
-        if len(item.tree_path) > item._meta.get_field(
-            "tree_path"
-        ).max_length:
+        max_length = item._meta.get_field("tree_path").max_length
+
+        if len(item.tree_path) > max_length:
             raise ValidationError(
                 "New tree path exceeds maximum allowed length."
             )
@@ -307,13 +394,13 @@ def change_sponsor(
             ]
         )
 
-    # 11. Create change log
+    # 9. Create change log
     log = SponsorChangeLog.objects.create(
         member=member,
         old_sponsor=old_sponsor,
         new_sponsor=new_sponsor,
         old_tree_path=old_path,
-        new_tree_path=new_tree_path,
+        new_tree_path=new_base_path,
         changed_by=actor,
         reason=reason,
         effective_from=effective_from,
