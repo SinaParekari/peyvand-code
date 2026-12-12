@@ -21,12 +21,16 @@ import ForgotPasswordPage from '../pages/auth/ForgotPasswordPage.jsx';
 import ResetPasswordPage from '../pages/auth/ResetPasswordPage.jsx';
 import ChangePasswordPage from '../pages/auth/ChangePasswordPage.jsx';
 import StaffRedirectNoticePage from '../pages/auth/StaffRedirectNoticePage.jsx';
+import RegisterPage from '../pages/auth/RegisterPage.jsx';
+import RegistrationStatusPage from '../pages/auth/RegistrationStatusPage.jsx';
 
 export default function AppRoutes() {
   return (
     <Routes>
-      {/* Standalone Authentication & Role Redirect Routes */}
+      {/* Standalone Authentication, Registration & Role Redirect Routes */}
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/register" element={<RegisterPage />} />
+      <Route path="/registration/pending" element={<RegistrationStatusPage />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route path="/staff/dashboard" element={<StaffRedirectNoticePage />} />

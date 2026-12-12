@@ -141,3 +141,143 @@ export function validateAuthenticatedPasswordChange(values) {
 
   return errors;
 }
+
+/**
+ * Exact Django MemberProfile status choices.
+ */
+export const APPROVAL_STATUS = {
+  PENDING: 'PENDING',
+  APPROVED: 'APPROVED',
+  REJECTED: 'REJECTED',
+};
+
+export const MEMBERSHIP_STATUS = {
+  ACTIVE: 'ACTIVE',
+  INACTIVE: 'INACTIVE',
+  SUSPENDED: 'SUSPENDED',
+};
+
+export const APPROVAL_STATUS_LABELS_FA = {
+  PENDING: 'در انتظار تأیید',
+  APPROVED: 'تأیید شده',
+  REJECTED: 'رد شده',
+};
+
+export const MEMBERSHIP_STATUS_LABELS_FA = {
+  ACTIVE: 'فعال',
+  INACTIVE: 'غیرفعال',
+  SUSPENDED: 'تعلیق شده',
+};
+
+export function extractReferralCodeFromSearch(search = '') {
+  const params = new URLSearchParams(search || '');
+  const raw = params.get('ref');
+  return raw ? String(raw).trim().toUpperCase() : '';
+}
+
+/**
+ * Evaluates whether a MEMBER account may access the Member Panel
+ * based on exact Django ApprovalStatus and MembershipStatus choices.
+ */
+export function evaluateMemberAccess({
+  approvalStatus = APPROVAL_STATUS.APPROVED,
+  membershipStatus = MEMBERSHIP_STATUS.ACTIVE,
+} = {}) {
+  if (approvalStatus === APPROVAL_STATUS.PENDING) {
+    return {
+      allowed: false,
+      stateKey: APPROVAL_STATUS.PENDING,
+      code: 'APPROVAL_PENDING',
+      message:
+        'درخواست عضویت شما هنوز در انتظار بررسی و تأیید مدیر سیستم است. پس از تأیید، امکان ورود به پنل فعال خواهد شد.',
+    };
+  }
+
+  if (approvalStatus === APPROVAL_STATUS.REJECTED) {
+    return {
+      allowed: false,
+      stateKey: APPROVAL_STATUS.REJECTED,
+      code: 'APPROVAL_REJECTED',
+      message:
+        'درخواست عضویت شما تأیید نشده است. جهت بررسی علت رد درخواست، جزئیات وضعیت حساب را مشاهده کنید.',
+    };
+  }
+
+  if (membershipStatus === MEMBERSHIP_STATUS.SUSPENDED) {
+    return {
+      allowed: false,
+      stateKey: MEMBERSHIP_STATUS.SUSPENDED,
+      code: 'MEMBERSHIP_SUSPENDED',
+      message:
+        'عضویت شما به حالت تعلیق (SUSPENDED) درآمده و دسترسی به داشبورد محدود شده است. لطفاً با پشتیبانی پیوند تماس بگیرید.',
+    };
+  }
+
+  if (membershipStatus === MEMBERSHIP_STATUS.INACTIVE) {
+    return {
+      allowed: false,
+      stateKey: MEMBERSHIP_STATUS.INACTIVE,
+      code: 'MEMBERSHIP_INACTIVE',
+      message:
+        'وضعیت عضویت حساب شما غیرفعال (INACTIVE) است و امکان ورود به داشبورد وجود ندارد. جهت فعال‌سازی با پشتیبانی پیوند تماس بگیرید.',
+    };
+  }
+
+  return {
+    allowed: true,
+    stateKey: APPROVAL_STATUS.APPROVED,
+    code: 'OK',
+    message: '',
+  };
+}
+
+/**
+ * Validates ONLY the 6 fields aligned with Django User + MemberProfile registration:
+ * firstName, lastName, phone, password, confirmPassword, referralCode.
+ */
+export function validateMemberRegistrationForm(values) {
+  const errors = {};
+  const firstName = String(values.firstName || '').trim();
+  const lastName = String(values.lastName || '').trim();
+  const phone = normalizeAuthIdentifier(values.phone);
+  const password = String(values.password || '');
+  const confirmPassword = String(values.confirmPassword || '');
+  const referralCode = String(values.referralCode || '').trim().toUpperCase();
+
+  if (!firstName) {
+    errors.firstName = 'نام خود را وارد کنید.';
+  } else if (firstName.length < 2) {
+    errors.firstName = 'نام باید حداقل ۲ کاراکتر باشد.';
+  }
+
+  if (!lastName) {
+    errors.lastName = 'نام خانوادگی خود را وارد کنید.';
+  } else if (lastName.length < 2) {
+    errors.lastName = 'نام خانوادگی باید حداقل ۲ کاراکتر باشد.';
+  }
+
+  if (!phone) {
+    errors.phone = 'شماره موبایل خود را وارد کنید.';
+  } else if (!/^09\d{9}$/.test(phone)) {
+    errors.phone = 'شماره موبایل معتبر ۱۱ رقمی با پیشوند 09 وارد کنید (مثال: 09123487612).';
+  }
+
+  if (!password) {
+    errors.password = 'رمز عبور را وارد کنید.';
+  } else if (!isPasswordStrongEnough(password)) {
+    errors.password = 'رمز عبور باید تمام الزامات امنیتی زیر را برآورده کند.';
+  }
+
+  if (!confirmPassword) {
+    errors.confirmPassword = 'تکرار رمز عبور را وارد کنید.';
+  } else if (password !== confirmPassword) {
+    errors.confirmPassword = 'تکرار رمز عبور با رمز عبور مطابقت ندارد.';
+  }
+
+  if (!referralCode) {
+    errors.referralCode = 'ثبت‌نام فقط از طریق لینک دعوت معتبر دارای کد معرف امکان‌پذیر است.';
+  }
+
+  return errors;
+}
+

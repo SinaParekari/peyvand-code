@@ -1,13 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  APPROVAL_STATUS,
+  MEMBERSHIP_STATUS,
   USER_ROLES,
+  evaluateMemberAccess,
+  extractReferralCodeFromSearch,
   getRoleDashboardRoute,
   validateLoginForm,
   validateForgotPasswordForm,
   getPasswordRequirements,
   validateResetPasswordForm,
   validateAuthenticatedPasswordChange,
+  validateMemberRegistrationForm,
 } from './authValidators.js';
 import { authService } from '../services/authService.js';
 
@@ -55,7 +60,79 @@ test('password requirements and reset/change password validators enforce rules a
   assert.ok(sameAsCurrent.newPassword);
 });
 
-test('authService simulates active role login, disabled account, and invalid credentials', async () => {
+test('extractReferralCodeFromSearch and validateMemberRegistrationForm enforce 6-field rules', () => {
+  assert.equal(extractReferralCodeFromSearch('?ref=abc12345'), 'ABC12345');
+  assert.equal(extractReferralCodeFromSearch('?foo=bar'), '');
+
+  const missingAll = validateMemberRegistrationForm({
+    firstName: '',
+    lastName: '',
+    phone: '',
+    password: '',
+    confirmPassword: '',
+    referralCode: '',
+  });
+  assert.ok(missingAll.firstName);
+  assert.ok(missingAll.lastName);
+  assert.ok(missingAll.phone);
+  assert.ok(missingAll.password);
+  assert.ok(missingAll.confirmPassword);
+  assert.ok(missingAll.referralCode);
+
+  const valid = validateMemberRegistrationForm({
+    firstName: 'آرمان',
+    lastName: 'نوری',
+    phone: '09127778899',
+    password: 'Password123',
+    confirmPassword: 'Password123',
+    referralCode: 'ABC12345',
+  });
+  assert.deepEqual(valid, {});
+});
+
+test('evaluateMemberAccess enforces exact Django ApprovalStatus and MembershipStatus choices', () => {
+  assert.equal(
+    evaluateMemberAccess({
+      approvalStatus: APPROVAL_STATUS.APPROVED,
+      membershipStatus: MEMBERSHIP_STATUS.ACTIVE,
+    }).allowed,
+    true
+  );
+
+  assert.equal(
+    evaluateMemberAccess({
+      approvalStatus: APPROVAL_STATUS.PENDING,
+      membershipStatus: MEMBERSHIP_STATUS.INACTIVE,
+    }).stateKey,
+    APPROVAL_STATUS.PENDING
+  );
+
+  assert.equal(
+    evaluateMemberAccess({
+      approvalStatus: APPROVAL_STATUS.REJECTED,
+      membershipStatus: MEMBERSHIP_STATUS.INACTIVE,
+    }).stateKey,
+    APPROVAL_STATUS.REJECTED
+  );
+
+  assert.equal(
+    evaluateMemberAccess({
+      approvalStatus: APPROVAL_STATUS.APPROVED,
+      membershipStatus: MEMBERSHIP_STATUS.INACTIVE,
+    }).stateKey,
+    MEMBERSHIP_STATUS.INACTIVE
+  );
+
+  assert.equal(
+    evaluateMemberAccess({
+      approvalStatus: APPROVAL_STATUS.APPROVED,
+      membershipStatus: MEMBERSHIP_STATUS.SUSPENDED,
+    }).stateKey,
+    MEMBERSHIP_STATUS.SUSPENDED
+  );
+});
+
+test('authService simulates role login and blocks PENDING, REJECTED, INACTIVE, and SUSPENDED members', async () => {
   const memberRes = await authService.login(
     { identifier: 'sara.mohammadi', password: 'Password123' },
     { skipDelay: true }
@@ -72,12 +149,37 @@ test('authService simulates active role login, disabled account, and invalid cre
   assert.equal(adminRes.redirectTo, '/staff/dashboard');
   assert.equal(adminRes.user.role, USER_ROLES.SUPER_ADMIN);
 
-  const disabledRes = await authService.login(
+  const pendingRes = await authService.login(
+    { identifier: 'pending.member', password: 'Password123' },
+    { skipDelay: true }
+  );
+  assert.equal(pendingRes.ok, false);
+  assert.equal(pendingRes.code, 'APPROVAL_PENDING');
+  assert.equal(pendingRes.approvalStatus, APPROVAL_STATUS.PENDING);
+
+  const rejectedRes = await authService.login(
+    { identifier: 'rejected.member', password: 'Password123' },
+    { skipDelay: true }
+  );
+  assert.equal(rejectedRes.ok, false);
+  assert.equal(rejectedRes.code, 'APPROVAL_REJECTED');
+  assert.ok(rejectedRes.rejectionReason.length > 0);
+
+  const inactiveRes = await authService.login(
     { identifier: 'inactive.member', password: 'Password123' },
     { skipDelay: true }
   );
-  assert.equal(disabledRes.ok, false);
-  assert.equal(disabledRes.code, 'ACCOUNT_DISABLED');
+  assert.equal(inactiveRes.ok, false);
+  assert.equal(inactiveRes.code, 'MEMBERSHIP_INACTIVE');
+  assert.equal(inactiveRes.membershipStatus, MEMBERSHIP_STATUS.INACTIVE);
+
+  const suspendedRes = await authService.login(
+    { identifier: 'suspended.member', password: 'Password123' },
+    { skipDelay: true }
+  );
+  assert.equal(suspendedRes.ok, false);
+  assert.equal(suspendedRes.code, 'MEMBERSHIP_SUSPENDED');
+  assert.equal(suspendedRes.membershipStatus, MEMBERSHIP_STATUS.SUSPENDED);
 
   const badRes = await authService.login(
     { identifier: 'sara.mohammadi', password: 'WrongPassword' },
@@ -85,6 +187,50 @@ test('authService simulates active role login, disabled account, and invalid cre
   );
   assert.equal(badRes.ok, false);
   assert.equal(badRes.code, 'INVALID_CREDENTIALS');
+});
+
+test('authService simulates referral validation and member registration into PENDING state', async () => {
+  const missingRef = await authService.validateReferralCode('', { skipDelay: true });
+  assert.equal(missingRef.ok, false);
+  assert.equal(missingRef.code, 'REFERRAL_MISSING');
+
+  const invalidRef = await authService.validateReferralCode('NOPE999', { skipDelay: true });
+  assert.equal(invalidRef.ok, false);
+  assert.equal(invalidRef.code, 'REFERRAL_INVALID');
+
+  const validRef = await authService.validateReferralCode('abc12345', { skipDelay: true });
+  assert.equal(validRef.ok, true);
+  assert.equal(validRef.referrer.referralCode, 'ABC12345');
+
+  const dupPhone = await authService.registerMember(
+    {
+      firstName: 'آرمان',
+      lastName: 'نوری',
+      phone: '09123487612',
+      password: 'Password123',
+      referralCode: 'ABC12345',
+    },
+    { skipDelay: true }
+  );
+  assert.equal(dupPhone.ok, false);
+  assert.equal(dupPhone.code, 'PHONE_ALREADY_EXISTS');
+
+  const regOk = await authService.registerMember(
+    {
+      firstName: 'آرمان',
+      lastName: 'نوری',
+      phone: '09127778899',
+      password: 'Password123',
+      referralCode: 'ABC12345',
+    },
+    { skipDelay: true }
+  );
+  assert.equal(regOk.ok, true);
+  assert.equal(regOk.redirectTo, '/registration/pending');
+  assert.equal(regOk.registration.role, USER_ROLES.MEMBER);
+  assert.equal(regOk.registration.approvalStatus, APPROVAL_STATUS.PENDING);
+  assert.equal(regOk.registration.membershipStatus, MEMBERSHIP_STATUS.INACTIVE);
+  assert.equal(regOk.registration.referralCode, 'ABC12345');
 });
 
 test('authService simulates password recovery, reset, and change password error/success', async () => {

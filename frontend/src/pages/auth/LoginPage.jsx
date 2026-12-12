@@ -72,11 +72,20 @@ export default function LoginPage() {
       });
 
       if (!result.ok) {
-        if (result.code === 'ACCOUNT_DISABLED') {
+        if (result.statusPayload) {
+          const isDanger =
+            result.code === 'APPROVAL_REJECTED' || result.code === 'MEMBERSHIP_SUSPENDED';
+          const titleMap = {
+            APPROVAL_PENDING: 'درخواست عضویت در انتظار تأیید (PENDING)',
+            APPROVAL_REJECTED: 'درخواست عضویت رد شده است (REJECTED)',
+            MEMBERSHIP_INACTIVE: 'عضویت غیرفعال است (INACTIVE)',
+            MEMBERSHIP_SUSPENDED: 'حساب عضویت تعلیق شده است (SUSPENDED)',
+          };
           setSubmitAlert({
-            variant: 'warning',
-            title: 'حساب کاربری غیرفعال است',
+            variant: isDanger ? 'error' : 'warning',
+            title: titleMap[result.code] || 'امکان ورود به داشبورد وجود ندارد',
             message: result.message,
+            statusPayload: result.statusPayload,
           });
         } else {
           setSubmitAlert({
@@ -115,35 +124,39 @@ export default function LoginPage() {
       <div className="flex items-center justify-between gap-2 mb-3">
         <div className="flex items-center gap-2 text-xs font-semibold text-[#182230]">
           <KeyRound className="w-3.5 h-3.5 text-[#3867E8] shrink-0" aria-hidden="true" />
-          <span>حساب‌های نمونه جهت تست نقش‌ها (شبیه‌سازی فرانت‌اند)</span>
+          <span>حساب‌های نمونه جهت تست نقش‌ها و وضعیت‌ها</span>
         </div>
-        <span dir="ltr" className="text-[11px] font-numeric text-[#64748B]">
+        <span dir="ltr" className="text-[11px] font-numeric text-[#64748B] shrink-0">
           Pass: Password123
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        {DEMO_AUTH_ACCOUNTS.map((acc, idx) => {
-          const isOddLast =
-            DEMO_AUTH_ACCOUNTS.length % 2 === 1 && idx === DEMO_AUTH_ACCOUNTS.length - 1;
-          return (
-            <button
-              key={acc.id}
-              type="button"
-              disabled={loading}
-              onClick={() => handleQuickFill(acc)}
-              className={`text-start px-3 py-2 rounded-lg border border-[#E3E8F0] bg-[#F5F7FB]/60 hover:bg-[#F5F7FB] hover:border-[#3867E8]/40 transition-colors disabled:opacity-60 flex items-center justify-between gap-2 ${
-                isOddLast ? 'sm:col-span-2' : ''
-              }`}
-            >
-              <span className="text-xs font-medium text-[#182230] truncate">
-                {acc.roleShortLabel}
-              </span>
-              <span dir="ltr" className="text-[11px] font-numeric text-[#64748B] shrink-0">
-                {acc.username}
-              </span>
-            </button>
-          );
-        })}
+        {DEMO_AUTH_ACCOUNTS.map((acc) => (
+          <button
+            key={acc.id}
+            type="button"
+            disabled={loading}
+            onClick={() => handleQuickFill(acc)}
+            className="text-start px-3 py-2 rounded-lg border border-[#E3E8F0] bg-[#F5F7FB]/60 hover:bg-[#F5F7FB] hover:border-[#3867E8]/40 transition-colors disabled:opacity-60"
+          >
+            <div className="text-xs font-medium text-[#182230] leading-snug">
+              {acc.roleShortLabel}
+            </div>
+            <div dir="ltr" className="text-[11px] font-numeric text-[#64748B] mt-0.5 text-end">
+              {acc.username}
+            </div>
+          </button>
+        ))}
+      </div>
+      <div className="mt-3 pt-3 border-t border-[#E3E8F0] flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span className="text-[#64748B]">بررسی ثبت‌نام عضو با لینک دعوت:</span>
+        <Link
+          to="/register?ref=ABC12345"
+          className="font-medium text-[#3867E8] hover:text-[#2c55cc] hover:underline font-numeric"
+          dir="ltr"
+        >
+          /register?ref=ABC12345
+        </Link>
       </div>
     </section>
   );
@@ -157,11 +170,24 @@ export default function LoginPage() {
     >
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         {submitAlert && (
-          <AuthAlert
-            variant={submitAlert.variant}
-            title={submitAlert.title}
-            message={submitAlert.message}
-          />
+          <div className="space-y-2">
+            <AuthAlert
+              variant={submitAlert.variant}
+              title={submitAlert.title}
+              message={submitAlert.message}
+            />
+            {submitAlert.statusPayload && (
+              <div className="flex justify-end">
+                <Link
+                  to="/registration/pending"
+                  state={{ statusPayload: submitAlert.statusPayload }}
+                  className="text-xs font-medium text-[#3867E8] hover:text-[#2c55cc] hover:underline"
+                >
+                  مشاهده جزئیات وضعیت حساب
+                </Link>
+              </div>
+            )}
+          </div>
         )}
 
         <FormInput

@@ -1,12 +1,37 @@
 /**
- * Isolated frontend-only mock authentication service for PEYVAND UI demonstration.
- * Designed so every method can later be replaced with real Django REST API calls.
+ * Isolated frontend-only mock authentication & registration service for PEYVAND.
+ * Aligned with Django User & MemberProfile models (ApprovalStatus & MembershipStatus)
+ * so every method can later be replaced with real Django REST API calls.
  */
 import {
+  APPROVAL_STATUS,
+  MEMBERSHIP_STATUS,
   USER_ROLES,
+  evaluateMemberAccess,
   getRoleDashboardRoute,
   normalizeAuthIdentifier,
 } from '../utils/authValidators.js';
+
+export const DEMO_REFERRERS = {
+  ABC12345: {
+    referralCode: 'ABC12345',
+    fullName: 'سارا محمدی',
+    city: 'تهران',
+    membershipStatus: MEMBERSHIP_STATUS.ACTIVE,
+  },
+  'PYV-10482': {
+    referralCode: 'PYV-10482',
+    fullName: 'سارا محمدی',
+    city: 'تهران',
+    membershipStatus: MEMBERSHIP_STATUS.ACTIVE,
+  },
+  'PYV-20914': {
+    referralCode: 'PYV-20914',
+    fullName: 'مهدی کریمی',
+    city: 'اصفهان',
+    membershipStatus: MEMBERSHIP_STATUS.ACTIVE,
+  },
+};
 
 export const DEMO_AUTH_ACCOUNTS = [
   {
@@ -16,8 +41,9 @@ export const DEMO_AUTH_ACCOUNTS = [
     password: 'Password123',
     fullName: 'سارا محمدی',
     role: USER_ROLES.MEMBER,
-    status: 'ACTIVE',
-    roleShortLabel: 'عضو (MEMBER)',
+    approvalStatus: APPROVAL_STATUS.APPROVED,
+    membershipStatus: MEMBERSHIP_STATUS.ACTIVE,
+    roleShortLabel: 'عضو فعال (MEMBER)',
   },
   {
     id: 'demo-super-admin',
@@ -26,7 +52,8 @@ export const DEMO_AUTH_ACCOUNTS = [
     password: 'Password123',
     fullName: 'امیرحسین راد',
     role: USER_ROLES.SUPER_ADMIN,
-    status: 'ACTIVE',
+    approvalStatus: APPROVAL_STATUS.APPROVED,
+    membershipStatus: MEMBERSHIP_STATUS.ACTIVE,
     roleShortLabel: 'مدیر ارشد (SUPER_ADMIN)',
   },
   {
@@ -36,7 +63,8 @@ export const DEMO_AUTH_ACCOUNTS = [
     password: 'Password123',
     fullName: 'نگار فرهادی',
     role: USER_ROLES.MANAGER,
-    status: 'ACTIVE',
+    approvalStatus: APPROVAL_STATUS.APPROVED,
+    membershipStatus: MEMBERSHIP_STATUS.ACTIVE,
     roleShortLabel: 'مدیر (MANAGER)',
   },
   {
@@ -46,18 +74,60 @@ export const DEMO_AUTH_ACCOUNTS = [
     password: 'Password123',
     fullName: 'حامد سلیمانی',
     role: USER_ROLES.OPERATOR,
-    status: 'ACTIVE',
+    approvalStatus: APPROVAL_STATUS.APPROVED,
+    membershipStatus: MEMBERSHIP_STATUS.ACTIVE,
     roleShortLabel: 'اپراتور (OPERATOR)',
   },
   {
-    id: 'demo-disabled',
+    id: 'demo-pending',
+    username: 'pending.member',
+    phone: '09120000001',
+    password: 'Password123',
+    fullName: 'مریم رضایی',
+    role: USER_ROLES.MEMBER,
+    approvalStatus: APPROVAL_STATUS.PENDING,
+    membershipStatus: MEMBERSHIP_STATUS.INACTIVE,
+    referralCode: 'ABC12345',
+    referrerName: 'سارا محمدی',
+    roleShortLabel: 'در انتظار تأیید (PENDING)',
+  },
+  {
+    id: 'demo-rejected',
+    username: 'rejected.member',
+    phone: '09120000002',
+    password: 'Password123',
+    fullName: 'رضا کاظمی',
+    role: USER_ROLES.MEMBER,
+    approvalStatus: APPROVAL_STATUS.REJECTED,
+    membershipStatus: MEMBERSHIP_STATUS.INACTIVE,
+    rejectionReason:
+      'اطلاعات تماس واردشده با سوابق احراز هویت شبکه تطابق نداشت. لطفاً پس از هماهنگی با معرف خود مجدداً اقدام کنید.',
+    reviewedAt: '۱۴۰۵/۰۹/۱۸',
+    referralCode: 'ABC12345',
+    referrerName: 'سارا محمدی',
+    roleShortLabel: 'رد شده (REJECTED)',
+  },
+  {
+    id: 'demo-inactive',
     username: 'inactive.member',
     phone: '09120000000',
     password: 'Password123',
     fullName: 'کاربر غیرفعال نمونه',
     role: USER_ROLES.MEMBER,
-    status: 'DISABLED',
-    roleShortLabel: 'حساب غیرفعال',
+    approvalStatus: APPROVAL_STATUS.APPROVED,
+    membershipStatus: MEMBERSHIP_STATUS.INACTIVE,
+    roleShortLabel: 'غیرفعال (INACTIVE)',
+  },
+  {
+    id: 'demo-suspended',
+    username: 'suspended.member',
+    phone: '09120000003',
+    password: 'Password123',
+    fullName: 'حساب تعلیق‌شده نمونه',
+    role: USER_ROLES.MEMBER,
+    approvalStatus: APPROVAL_STATUS.APPROVED,
+    membershipStatus: MEMBERSHIP_STATUS.SUSPENDED,
+    roleShortLabel: 'تعلیق شده (SUSPENDED)',
   },
 ];
 
@@ -84,13 +154,35 @@ export const authService = {
       };
     }
 
-    if (matched.status !== 'ACTIVE') {
-      return {
-        ok: false,
-        code: 'ACCOUNT_DISABLED',
-        message:
-          'حساب کاربری شما در حال حاضر غیرفعال یا مسدود شده است. جهت پیگیری با پشتیبانی رسمی پیوند تماس بگیرید.',
-      };
+    if (matched.role === USER_ROLES.MEMBER) {
+      const access = evaluateMemberAccess({
+        approvalStatus: matched.approvalStatus,
+        membershipStatus: matched.membershipStatus,
+      });
+
+      if (!access.allowed) {
+        return {
+          ok: false,
+          code: access.code,
+          stateKey: access.stateKey,
+          approvalStatus: matched.approvalStatus,
+          membershipStatus: matched.membershipStatus,
+          rejectionReason: matched.rejectionReason || '',
+          reviewedAt: matched.reviewedAt || '',
+          message: access.message,
+          statusPayload: {
+            fullName: matched.fullName,
+            phone: matched.phone,
+            referralCode: matched.referralCode || '',
+            referrerName: matched.referrerName || '',
+            approvalStatus: matched.approvalStatus,
+            membershipStatus: matched.membershipStatus,
+            rejectionReason: matched.rejectionReason || '',
+            reviewedAt: matched.reviewedAt || '',
+          },
+          redirectTo: '/registration/pending',
+        };
+      }
     }
 
     return {
@@ -101,9 +193,102 @@ export const authService = {
         phone: matched.phone,
         fullName: matched.fullName,
         role: matched.role,
+        approvalStatus: matched.approvalStatus,
+        membershipStatus: matched.membershipStatus,
         rememberMe: Boolean(rememberMe),
       },
       redirectTo: getRoleDashboardRoute(matched.role),
+    };
+  },
+
+  async validateReferralCode(rawCode, { skipDelay = false } = {}) {
+    if (!skipDelay) await delay(220);
+
+    const code = String(rawCode || '').trim().toUpperCase();
+    if (!code) {
+      return {
+        ok: false,
+        code: 'REFERRAL_MISSING',
+        message:
+          'کد معرف در آدرس صفحه یافت نشد. برای ثبت‌نام در پیوند باید از لینک دعوت اختصاصی معرف خود استفاده کنید.',
+      };
+    }
+
+    const referrer = DEMO_REFERRERS[code];
+    if (!referrer || referrer.membershipStatus !== MEMBERSHIP_STATUS.ACTIVE) {
+      return {
+        ok: false,
+        code: 'REFERRAL_INVALID',
+        referralCode: code,
+        message:
+          'کد معرف موجود در لینک دعوت معتبر نیست یا غیرفعال شده است. لطفاً لینک دعوت صحیح را از معرف خود دریافت کنید.',
+      };
+    }
+
+    return {
+      ok: true,
+      referrer,
+    };
+  },
+
+  async registerMember(
+    { firstName, lastName, phone, password, referralCode },
+    { skipDelay = false } = {}
+  ) {
+    if (!skipDelay) await delay();
+
+    const cleanedCode = String(referralCode || '').trim().toUpperCase();
+    const referrer = DEMO_REFERRERS[cleanedCode];
+
+    if (!referrer || referrer.membershipStatus !== MEMBERSHIP_STATUS.ACTIVE) {
+      return {
+        ok: false,
+        code: 'REFERRAL_INVALID',
+        message: 'کد معرف معتبر نیست. امکان ثبت درخواست عضویت بدون لینک دعوت معتبر وجود ندارد.',
+      };
+    }
+
+    const cleanedPhone = normalizeAuthIdentifier(phone);
+    const duplicate = DEMO_AUTH_ACCOUNTS.find((acc) => acc.phone === cleanedPhone);
+    if (duplicate) {
+      return {
+        ok: false,
+        code: 'PHONE_ALREADY_EXISTS',
+        message:
+          'این شماره موبایل پیش‌تر در سامانه ثبت شده است. در صورت داشتن حساب، از صفحه ورود اقدام کنید.',
+      };
+    }
+
+    if (!password) {
+      return {
+        ok: false,
+        code: 'INVALID_PASSWORD',
+        message: 'رمز عبور معتبر نیست.',
+      };
+    }
+
+    const trimmedFirst = String(firstName || '').trim();
+    const trimmedLast = String(lastName || '').trim();
+
+    return {
+      ok: true,
+      registration: {
+        firstName: trimmedFirst,
+        lastName: trimmedLast,
+        fullName: `${trimmedFirst} ${trimmedLast}`.trim(),
+        phone: cleanedPhone,
+        role: USER_ROLES.MEMBER,
+        referralCode: referrer.referralCode,
+        referrerName: referrer.fullName,
+        approvalStatus: APPROVAL_STATUS.PENDING,
+        membershipStatus: MEMBERSHIP_STATUS.INACTIVE,
+        submittedAt: new Intl.DateTimeFormat('fa-IR', {
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+        }).format(new Date()),
+      },
+      redirectTo: '/registration/pending',
     };
   },
 
@@ -138,7 +323,6 @@ export const authService = {
   async changePassword({ currentPassword, newPassword }, { skipDelay = false } = {}) {
     if (!skipDelay) await delay();
 
-    // Allow realistic testing of wrong current password error state
     if (currentPassword === 'wrong' || currentPassword === 'Wrong123') {
       return {
         ok: false,
