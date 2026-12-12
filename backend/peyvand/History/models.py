@@ -8,7 +8,7 @@ from Order.models import Order
 class OrderStatusHistory(models.Model):
 
     order = models.ForeignKey(
-        "Order",
+        "Order.Order",
         on_delete=models.PROTECT,
         related_name="status_history",
     )

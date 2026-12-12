@@ -7,7 +7,7 @@ from phonenumber_field.modelfields import PhoneNumberField
 class CustomerContact(models.Model):
 
     member = models.ForeignKey(
-        "MemberProfile",
+        "Member.MemberProfile",
         on_delete=models.PROTECT,
         related_name="customers",
     )

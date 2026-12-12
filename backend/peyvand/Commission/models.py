@@ -116,7 +116,7 @@ class MonthlyCommissionCycle(models.Model):
 class MemberMonthlySnapshot(models.Model):
 
     member = models.ForeignKey(
-        "MemberProfile",
+        "Member.MemberProfile",
         on_delete=models.PROTECT,
         related_name="monthly_snapshots",
     )
@@ -128,7 +128,7 @@ class MemberMonthlySnapshot(models.Model):
     )
 
     sponsor_snapshot = models.ForeignKey(
-        "MemberProfile",
+        "Member.MemberProfile",
         on_delete=models.PROTECT,
         null=True,
         blank=True,
@@ -293,7 +293,7 @@ class CommissionEntry(models.Model):
     )
 
     source_member = models.ForeignKey(
-        "MemberProfile",
+        "Member.MemberProfile",
         on_delete=models.PROTECT,
         null=True,
         blank=True,
@@ -301,7 +301,7 @@ class CommissionEntry(models.Model):
     )
 
     source_order = models.ForeignKey(
-        "Order",
+        "Order.Order",
         on_delete=models.PROTECT,
         null=True,
         blank=True,
