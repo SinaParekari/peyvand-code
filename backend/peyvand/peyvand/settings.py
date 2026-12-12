@@ -54,6 +54,7 @@ INSTALLED_APPS = [
     "Commission",
     "Wallet",
     "Payment",
+    "History"
 ]
 
 MIDDLEWARE = [
