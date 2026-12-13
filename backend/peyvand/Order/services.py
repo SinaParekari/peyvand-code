@@ -1,213 +1,3 @@
-from typing import TypedDict
-
-import secrets
-from decimal import Decimal
-from typing import TypedDict
-
-from django.core.exceptions import ValidationError
-from django.db import IntegrityError, transaction
-from django.utils import timezone
-
-from .models import Order, OrderItem
-from Product.models import Product
-from CustomerContact.models import CustomerContact
-from CustomerContact.services import validate_customer_ownership
-from django.contrib.auth import get_user_model
-
-User = get_user_model()
-
-
-class OrderItemInput(TypedDict):
-    product_id: int
-    quantity: int
-
-
-@transaction.atomic
-def create_order(
-    member: User,
-    customer_contact: CustomerContact,
-    items: list[OrderItemInput],
-    payment_method: str,
-    actor: User,
-) -> Order:
-
-    # 1. Validate inputs
-
-    if not items:
-        raise ValidationError("Order must contain at least one item.")
-
-    if payment_method not in Order.PaymentMethod.values:
-        raise ValidationError("Invalid payment method.")
-
-    product_ids = []
-    quantities = {}
-
-    for item in items:
-        product_id = item["product_id"]
-        quantity = item["quantity"]
-
-        if (
-            not isinstance(product_id, int)
-            or isinstance(product_id, bool)
-            or product_id <= 0
-        ):
-            raise ValidationError("Invalid product ID.")
-
-        if (
-            not isinstance(quantity, int)
-            or isinstance(quantity, bool)
-            or quantity <= 0
-        ):
-            raise ValidationError("Quantity must be a positive integer.")
-
-        product_ids.append(product_id)
-        quantities[product_id] = quantity
-
-    if len(product_ids) != len(set(product_ids)):
-        raise ValidationError(
-            "A product cannot appear more than once in an order."
-        )
-
-    # 2. Validate customer ownership
-
-    validate_customer_ownership(
-        customer_contact=customer_contact,
-        member=member,
-    )
-
-    # 3. Retrieve and lock products
-
-    products = Product.objects.select_for_update().filter(
-        pk__in=product_ids,
-        is_active=True,
-    )
-
-    products_by_id = {
-        product.pk: product
-        for product in products
-    }
-
-    if len(products_by_id) != len(product_ids):
-        raise ValidationError(
-            "One or more products do not exist or are inactive."
-        )
-
-    # 4. Calculate order totals
-
-    total_member_price = Decimal("0.00")
-    total_retail_price = Decimal("0.00")
-    total_profit = Decimal("0.00")
-    total_bv = Decimal("0.00")
-
-    order_items_data = []
-
-    for product_id in product_ids:
-
-        product = products_by_id[product_id]
-        quantity = quantities[product_id]
-
-        unit_member_price = product.member_price
-        unit_retail_price = product.retail_price
-        unit_profit = unit_retail_price - unit_member_price
-        unit_bv = product.bv
-
-        item_total_member = unit_member_price * quantity
-        item_total_retail = unit_retail_price * quantity
-        item_total_profit = unit_profit * quantity
-        item_total_bv = unit_bv * quantity
-
-        total_member_price += item_total_member
-        total_retail_price += item_total_retail
-        total_profit += item_total_profit
-        total_bv += item_total_bv
-
-        # Product historical snapshot
-
-        product_snapshot = {
-            "name": product.name,
-            "sku": product.sku,
-            "description": product.description,
-            "member_price": str(unit_member_price),
-            "retail_price": str(unit_retail_price),
-            "bv": str(unit_bv),
-        }
-
-        order_items_data.append({
-            "product": product,
-            "quantity": quantity,
-
-            "unit_member_price": unit_member_price,
-            "unit_retail_price": unit_retail_price,
-            "unit_profit": unit_profit,
-            "unit_bv": unit_bv,
-
-            "total_member_price": item_total_member,
-            "total_retail_price": item_total_retail,
-            "total_profit": item_total_profit,
-            "total_bv": item_total_bv,
-
-            "product_snapshot": product_snapshot,
-        })
-
-    # 5. Determine profit settlement method
-
-    profit_settlement_method = {
-        Order.PaymentMethod.WALLET:
-            Order.ProfitSettlementMethod.EXTERNAL,
-
-        Order.PaymentMethod.PUBLIC_MOCK_LINK:
-            Order.ProfitSettlementMethod.WALLET,
-    }[payment_method]
-
-    # 6. Create Order with unique order number
-
-    order = None
-
-    for attempt in range(5):
-
-        order_number = generate_order_number()
-
-        try:
-            with transaction.atomic():
-                order = Order.objects.create(
-                    order_number=order_number,
-                    member=member.member_profile,
-                    customer=customer_contact,
-
-                    payment_method=payment_method,
-                    profit_settlement_method=profit_settlement_method,
-
-                    total_member_price=total_member_price,
-                    total_retail_price=total_retail_price,
-                    total_profit=total_profit,
-                    total_bv=total_bv,
-
-                    recipient_name=customer_contact.full_name,
-                    recipient_phone=customer_contact.phone_number,
-                    shipping_address=customer_contact.address,
-                    shipping_postal_code=customer_contact.postal_code,
-                )
-
-            break
-
-        except IntegrityError:
-            if attempt == 4:
-                raise ValidationError(
-                    "Could not generate a unique order number."
-                )
-
-    # 7. Create OrderItems
-
-    OrderItem.objects.bulk_create([
-        OrderItem(
-            order=order,
-            **item_data,
-        )
-        for item_data in order_items_data
-    ])
-
-    return order
-
 #===================== Start new Part =============================================
 
 
@@ -221,6 +11,7 @@ from django.db.models import Sum
 
 from .models import Order, OrderItem
 from Product.models import Product
+from History.services import record_order_status_history
 from CustomerContact.services import validate_customer_ownership
 
 
@@ -373,6 +164,14 @@ def create_order(
 
     # Calculate and save order totals.
     calculate_order_totals(order=order, save=True)
+
+    record_order_status_history(
+        order=order,
+        previous_status=None,
+        new_status=Order.Status.PENDING,
+        changed_by=actor,
+        reason="Order created",
+    )
 
     return order
 
