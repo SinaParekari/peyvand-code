@@ -2,10 +2,10 @@
 from django.contrib import admin
 from .models import MonthlyCommissionCycle, MemberMonthlySnapshot, CommissionEntry
 
+
 @admin.register(MonthlyCommissionCycle)
 class MonthlyCommissionCycleAdmin(admin.ModelAdmin):
 
-    # List page
     list_display = (
         "period",
         "status",
@@ -16,7 +16,6 @@ class MonthlyCommissionCycleAdmin(admin.ModelAdmin):
 
     list_filter = (
         "status",
-        "created_by",
         "period",
     )
 
@@ -26,12 +25,8 @@ class MonthlyCommissionCycleAdmin(admin.ModelAdmin):
     )
 
     ordering = ("-period",)
-
     list_per_page = 25
 
-    date_hierarchy = "created_by__date_joined"
-
-    # Detail / Edit page
     fieldsets = (
         ("Cycle Information", {
             "fields": (
@@ -61,12 +56,39 @@ class MonthlyCommissionCycleAdmin(admin.ModelAdmin):
     )
 
     readonly_fields = (
-        "period",
+        "status",
         "config_snapshot",
         "started_at",
         "completed_at",
         "created_by",
     )
+
+    def get_readonly_fields(self, request, obj=None):
+        if obj is None:
+            # Add page
+            return (
+                "status",
+                "config_snapshot",
+                "started_at",
+                "completed_at",
+                "created_by",
+            )
+
+        # Change page
+        return (
+            "period",
+            "status",
+            "config_snapshot",
+            "started_at",
+            "completed_at",
+            "created_by",
+        )
+
+    def save_model(self, request, obj, form, change):
+        if not change and not obj.created_by_id:
+            obj.created_by = request.user
+
+        super().save_model(request, obj, form, change)
 
 @admin.register(MemberMonthlySnapshot)
 class MemberMonthlySnapshotAdmin(admin.ModelAdmin):

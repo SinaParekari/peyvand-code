@@ -1,9 +1,11 @@
 
 import uuid
 
+from decimal import Decimal
 from django.db import models
 from django.db.models import Q, F
 from phonenumber_field.modelfields import PhoneNumberField
+from django.core.validators import MinValueValidator
 
 
 class Order(models.Model):
@@ -230,13 +232,6 @@ When implementing business logic in the Service Layer, always follow these rules
    - Raise clear, meaningful exceptions when an operation is invalid.
    - Keep each service function focused on one business operation.
 """
-
-
-from decimal import Decimal
-
-from django.core.validators import MinValueValidator
-from django.db import models
-from django.db.models import F, Q
 
 
 class OrderItem(models.Model):
