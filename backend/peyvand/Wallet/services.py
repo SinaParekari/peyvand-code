@@ -4,7 +4,8 @@ from decimal import Decimal
 
 from Member.models import MemberProfile
 from django.core.exceptions import ValidationError
-from .models import Wallet, LedgerEntry
+from .models import Wallet, LedgerEntry, WalletTopUp
+from Payment.models import Payment
 from django.contrib.auth import get_user_model
 
 
@@ -294,6 +295,143 @@ def debit_wallet(
 
 #TODO :
 #region wallet topUp
+
+@transaction.atomic
+def create_topup_request(
+    member: User,
+    amount: Decimal,
+) -> WalletTopUp:
+
+    if not isinstance(amount, Decimal):
+        raise ValidationError("Amount must be a Decimal.")
+
+    if not amount.is_finite() or amount <= Decimal("0.00"):
+        raise ValidationError("Amount must be greater than zero.")
+
+    try:
+        wallet = Wallet.objects.get(
+            member__user=member,
+        )
+    except Wallet.DoesNotExist:
+        raise ValidationError("Member wallet does not exist.")
+
+    if not wallet.is_active:
+        raise ValidationError("Wallet is not active.")
+
+    wallet_top_up = WalletTopUp.objects.create(
+        wallet=wallet,
+        amount=amount,
+        status=WalletTopUp.Status.PENDING,
+    )
+    return wallet_top_up
+
+@transaction.atomic
+def complete_topup(
+    wallet_top_up: WalletTopUp,
+    payment: Payment,
+    actor: User | None = None,
+) -> WalletTopUp:
+
+    # 1. Lock and retrieve the TopUp
+    try:
+        wallet_top_up = (
+            WalletTopUp.objects
+            .select_for_update()
+            .get(pk=wallet_top_up.pk)
+        )
+    except WalletTopUp.DoesNotExist:
+        raise ValidationError("Wallet top-up does not exist.")
+
+    # 2. Prevent duplicate completion
+    if wallet_top_up.status != WalletTopUp.Status.PENDING:
+        raise ValidationError(
+            "Only pending top-ups can be completed."
+        )
+
+    # 3. Lock and retrieve the Payment
+    try:
+        payment = (
+            Payment.objects
+            .select_for_update()
+            .get(pk=payment.pk)
+        )
+    except Payment.DoesNotExist:
+        raise ValidationError("Payment does not exist.")
+
+    # 4. Verify Payment ownership
+    if payment.wallet_top_up_id != wallet_top_up.pk:
+        raise ValidationError(
+            "Payment does not belong to this wallet top-up."
+        )
+
+    # 5. Verify Payment status
+    if payment.status != Payment.Status.SUCCESS:
+        raise ValidationError(
+            "Payment has not been successfully completed."
+        )
+
+    if payment.paid_at is None:
+        raise ValidationError(
+            "Successful payment must have a paid_at timestamp."
+        )
+
+    # 6. Verify payment amount
+    if payment.amount != wallet_top_up.amount:
+        raise ValidationError(
+            "Payment amount does not match wallet top-up amount."
+        )
+
+    # 7. Credit wallet through WalletService
+    credit_wallet(
+        wallet=wallet_top_up.wallet,
+        amount=wallet_top_up.amount,
+        source_type=LedgerEntry.SourceType.WALLET_TOP_UP,
+        source_id=wallet_top_up.pk,
+        description=f"Wallet top-up #{wallet_top_up.pk}",
+        actor=actor,
+    )
+
+    # 8. Mark TopUp as successful
+    wallet_top_up.status = WalletTopUp.Status.SUCCESS
+    wallet_top_up.paid_at = payment.paid_at
+
+    wallet_top_up.save(
+        update_fields=["status", "paid_at"]
+    )
+
+    return wallet_top_up
+
+@transaction.atomic
+def cancel_topup(
+    wallet_top_up: WalletTopUp,
+    actor: User,
+    reason: str | None = None,
+) -> WalletTopUp:
+
+    # 1. Lock and retrieve the TopUp
+    try:
+        wallet_top_up = (
+            WalletTopUp.objects
+            .select_for_update()
+            .get(pk=wallet_top_up.pk)
+        )
+    except WalletTopUp.DoesNotExist:
+        raise ValidationError("Wallet top-up does not exist.")
+
+    # 2. Only pending top-ups can be cancelled
+    if wallet_top_up.status != WalletTopUp.Status.PENDING:
+        raise ValidationError(
+            "Only pending top-ups can be cancelled."
+        )
+
+    # 3. Change TopUp status
+    wallet_top_up.status = WalletTopUp.Status.CANCELLED
+
+    wallet_top_up.save(
+        update_fields=["status"]
+    )
+
+    return wallet_top_up
 
 #endregion
 
