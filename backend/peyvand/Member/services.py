@@ -9,7 +9,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 
 from .models import MemberProfile, SponsorChangeLog
-
+from Wallet.services import create_wallet
 
 User = get_user_model()
 
@@ -259,6 +259,8 @@ def create_member(
         membership_status=MemberProfile.MembershipStatus.ACTIVE,
         **profile_data,
     )
+
+    wallet = create_wallet(member=member)
 
     # 10. Calculate Materialized Path
     if sponsor is None:
