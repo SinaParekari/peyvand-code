@@ -11,9 +11,12 @@ from .models import Payment
 from Order.models import Order
 from Wallet.models import WalletTopUp
 from CustomerContact.models import CustomerContact
+from Wallet.services import (
+    process_wallet_transaction,
+)
 
 from django.contrib.auth import get_user_model
-
+from django.utils import timezone
 User = get_user_model()
 
 ZIBAL_REQUEST_URL = "https://gateway.zibal.ir/v1/request"
@@ -487,15 +490,6 @@ def verify_payment(
         f"{result.get('message', 'Unknown error')}"
     )
 
-from django.core.exceptions import ValidationError
-from django.db import transaction
-from django.utils import timezone
-
-from Wallet.services import (
-    process_wallet_transaction,
-)
-
-
 @transaction.atomic
 def confirm_payment(
     payment: Payment,
@@ -583,14 +577,6 @@ def confirm_payment(
                 "Order is not in pending status."
             )
 
-        if (
-            payment.payment_method
-            != Payment.PaymentMethod.ONLINE_MOCK_GATEWAY
-        ):
-            raise ValidationError(
-                "Invalid payment method for online order payment."
-            )
-
         if payment.amount != order.total_retail_price:
             raise ValidationError(
                 "Payment amount does not match order total."
@@ -607,47 +593,29 @@ def confirm_payment(
             ]
         )
 
+        # Mark payment as successful
+        payment.status = Payment.Status.SUCCESS
+        payment.paid_at = now
+
+        payment.save(
+            update_fields=["status", "paid_at"]
+        )
+
     # Confirm WalletTopUp payment
     elif payment.wallet_top_up_id is not None:
-        #TODO : Create wallet service
-        wallet_top_up = (
-            WalletTopUp.objects
-            .select_for_update()
-            .select_related("wallet")
-            .get(pk=payment.wallet_top_up_id)
+
+        # Mark payment as successful first
+        payment.status = Payment.Status.SUCCESS
+        payment.paid_at = now
+
+        payment.save(
+            update_fields=["status", "paid_at"]
         )
 
-        if wallet_top_up.status != WalletTopUp.Status.PENDING:
-            raise ValidationError(
-                "Wallet top-up is not pending."
-            )
-
-        if payment.amount != wallet_top_up.amount:
-            raise ValidationError(
-                "Payment amount does not match wallet top-up amount."
-            )
-
-        wallet_top_up.status = WalletTopUp.Status.SUCCESS
-        wallet_top_up.paid_at = now
-
-        wallet_top_up.save(
-            update_fields=[
-                "status",
-                "paid_at",
-            ]
-        )
-
-        # Credit wallet through WalletService
-        process_wallet_transaction(
-            wallet=wallet_top_up.wallet,
-            entry_type="CREDIT",
-            amount=wallet_top_up.amount,
-            source_type="WALLET_TOP_UP",
-            source_id=wallet_top_up.pk,
-            idempotency_key=(
-                f"WALLET_TOP_UP:{wallet_top_up.pk}:CREDIT"
-            ),
-            description="Wallet top-up payment",
+        # Complete top-up through WalletTopUpService
+        complete_topup(
+            wallet_top_up=payment.wallet_top_up,
+            payment=payment,
             actor=actor,
         )
 
@@ -656,16 +624,4 @@ def confirm_payment(
             "Payment must belong to an Order or WalletTopUp."
         )
 
-    # Confirm payment
-    payment.status = Payment.Status.SUCCESS
-    payment.paid_at = now
-
-    payment.save(
-        update_fields=[
-            "status",
-            "paid_at",
-        ]
-    )
-
     return payment
-
