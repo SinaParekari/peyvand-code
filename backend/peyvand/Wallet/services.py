@@ -10,6 +10,8 @@ from django.contrib.auth import get_user_model
 
 User = get_user_model()
 
+
+#region wallet services
 def generate_idempotency_key(
     source_type: str,
     source_id: int,
@@ -251,6 +253,7 @@ def credit_wallet(
     actor: User | None = None,
 ) -> LedgerEntry:
 
+    #TODO : we have idempotency key in payment too , where should we create it?
     idempotency_key = f"{source_type}:{source_id}:CREDIT"
 
     return process_wallet_transaction(
@@ -274,6 +277,7 @@ def debit_wallet(
     actor: User | None = None,
 ) -> LedgerEntry:
 
+    #TODO : we have idempotency key in payment too , where should we create it?
     idempotency_key = f"{source_type}:{source_id}:DEBIT"
 
     return process_wallet_transaction(
@@ -286,6 +290,13 @@ def debit_wallet(
         description=description,
         actor=actor,
     )
+#endregion
+
+#TODO :
+#region wallet topUp
+
+#endregion
+
 
 
 

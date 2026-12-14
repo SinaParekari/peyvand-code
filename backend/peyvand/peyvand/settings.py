@@ -152,6 +152,9 @@ AUTH_PASSWORD_VALIDATORS = [
     },
 ]
 
+#GAYWAY
+ZIBAL_MERCHANT = env("ZIBAL_MERCHANT")
+
 
 # Internationalization
 # https://docs.djangoproject.com/en/6.1/topics/i18n/

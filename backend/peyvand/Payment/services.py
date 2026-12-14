@@ -1,0 +1,671 @@
+from decimal import Decimal
+from uuid import uuid4
+import requests
+from typing import TypedDict, Any
+
+from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.db import transaction
+
+from .models import Payment
+from Order.models import Order
+from Wallet.models import WalletTopUp
+from CustomerContact.models import CustomerContact
+
+from django.contrib.auth import get_user_model
+
+User = get_user_model()
+
+ZIBAL_REQUEST_URL = "https://gateway.zibal.ir/v1/request"
+ZIBAL_PAYMENT_URL = "https://gateway.zibal.ir/start/{track_id}"
+ZIBAL_VERIFY_URL = "https://gateway.zibal.ir/v1/verify"
+
+
+
+class PaymentVerificationResult(TypedDict, total=False):
+    success: bool
+    already_verified: bool
+    track_id: str
+    amount: int | Decimal
+    paid_at: str
+    ref_number: str
+    raw_response: dict[str, Any]
+
+
+
+#TODO : wo need to create wallet topUP first ,
+@transaction.atomic
+def create_payment_attempt(
+    amount: Decimal,
+    payment_method: str,
+    gateway: str | None = None,
+    order: Order | None = None,
+    wallet_top_up: WalletTopUp | None = None,
+    payer: User | CustomerContact | None = None,
+    idempotency_key: str | None = None,
+) -> Payment:
+
+    # Validate parent
+    if (order is None) == (wallet_top_up is None):
+        raise ValidationError(
+            "Payment must belong to exactly one Order or WalletTopUp."
+        )
+
+    # Validate amount
+    if not isinstance(amount, Decimal):
+        raise ValidationError("Amount must be a Decimal.")
+
+    if not amount.is_finite() or amount <= 0:
+        raise ValidationError("Amount must be greater than zero.")
+
+    # Lock and validate parent
+    if order is not None:
+        try:
+            order = Order.objects.select_for_update().get(pk=order.pk)
+        except Order.DoesNotExist:
+            raise ValidationError("Order does not exist.")
+
+        if order.status != Order.Status.PENDING:
+            raise ValidationError(
+                "Payment can only be created for pending orders."
+            )
+
+        if order.payment_method == Order.PaymentMethod.WALLET:
+            expected_payment_method = Payment.PaymentMethod.WALLET
+            expected_amount = order.total_member_price
+            expected_payer_type = Payment.PayerType.MEMBER
+
+        elif order.payment_method == Order.PaymentMethod.PUBLIC_MOCK_LINK:
+            expected_payment_method = Payment.PaymentMethod.ONLINE_MOCK_GATEWAY
+            expected_amount = order.total_retail_price
+            expected_payer_type = Payment.PayerType.CUSTOMER
+
+        else:
+            raise ValidationError("Unsupported order payment method.")
+
+        if payment_method != expected_payment_method:
+            raise ValidationError(
+                "Payment method does not match the order payment method."
+            )
+
+        if amount != expected_amount:
+            raise ValidationError(
+                "Payment amount does not match the expected order amount."
+            )
+
+        if payer is not None:
+            if expected_payer_type == Payment.PayerType.CUSTOMER:
+                if not isinstance(payer, CustomerContact):
+                    raise ValidationError(
+                        "The payer must be a CustomerContact."
+                    )
+
+                if payer.pk != order.customer_id:
+                    raise ValidationError(
+                        "Payer does not belong to this order."
+                    )
+
+            else:
+                if not isinstance(payer, User):
+                    raise ValidationError(
+                        "The payer must be a User."
+                    )
+
+                if payer.pk != order.member.user_id:
+                    raise ValidationError(
+                        "Payer does not own this order."
+                    )
+
+    else:
+        try:
+            wallet_top_up = (
+                WalletTopUp.objects
+                .select_for_update()
+                .select_related("wallet")
+                .get(pk=wallet_top_up.pk)
+            )
+        except WalletTopUp.DoesNotExist:
+            raise ValidationError("Wallet top-up does not exist.")
+
+        if wallet_top_up.status != WalletTopUp.Status.PENDING:
+            raise ValidationError(
+                "Payment can only be created for pending wallet top-ups."
+            )
+
+        expected_payment_method = Payment.PaymentMethod.ONLINE_MOCK_GATEWAY
+        expected_amount = wallet_top_up.amount
+        expected_payer_type = Payment.PayerType.MEMBER
+
+        if payment_method != expected_payment_method:
+            raise ValidationError(
+                "Wallet top-ups must use online gateway payments."
+            )
+
+        if amount != expected_amount:
+            raise ValidationError(
+                "Payment amount does not match the wallet top-up amount."
+            )
+
+        if payer is not None:
+            if not isinstance(payer, User):
+                raise ValidationError("The payer must be a User.")
+
+            if payer.pk != wallet_top_up.wallet.member.user_id:
+                raise ValidationError(
+                    "Payer does not own this wallet."
+                )
+
+    # Validate gateway
+    if payment_method == Payment.PaymentMethod.WALLET:
+        if gateway is not None:
+            raise ValidationError(
+                "Wallet payments must not specify a gateway."
+            )
+    else:
+        if not gateway or not gateway.strip():
+            raise ValidationError(
+                "A gateway must be specified for online payments."
+            )
+
+    # Generate idempotency key
+    if idempotency_key is None:
+        idempotency_key = str(uuid4())
+
+    # Handle existing idempotency key
+    existing_payment = Payment.objects.filter(
+        idempotency_key=idempotency_key
+    ).first()
+
+    if existing_payment is not None:
+        same_parent = (
+            existing_payment.order_id == (order.pk if order else None)
+            and existing_payment.wallet_top_up_id
+            == (wallet_top_up.pk if wallet_top_up else None)
+        )
+
+        if (
+            same_parent
+            and existing_payment.amount == amount
+            and existing_payment.payment_method == payment_method
+            and existing_payment.provider == gateway
+        ):
+            return existing_payment
+
+        raise ValidationError(
+            "This idempotency key has already been used."
+        )
+
+    # Create payment attempt
+    payment = Payment.objects.create(
+        order=order,
+        wallet_top_up=wallet_top_up,
+        amount=amount,
+        payment_method=payment_method,
+        payer_type=expected_payer_type,
+        provider=gateway,
+        idempotency_key=idempotency_key,
+    )
+
+    return payment
+
+@transaction.atomic
+def initiate_order_payment(
+    order: Order,
+    gateway: str,
+    payer: CustomerContact | None = None,
+    return_url: str | None = None,
+) -> dict:
+
+    # Validate order payment method
+    if order.payment_method != Order.PaymentMethod.PUBLIC_MOCK_LINK:
+        raise ValidationError(
+            "This function only supports online gateway payments."
+        )
+
+    # Validate gateway
+    if gateway.upper() != "ZIBAL":
+        raise ValidationError("Unsupported payment gateway.")
+
+    # Validate callback URL
+    if not return_url:
+        raise ValidationError("Callback URL is required.")
+
+    # Validate order amount
+    amount = order.total_retail_price
+
+    if not isinstance(amount, Decimal) or amount <= 0:
+        raise ValidationError("Invalid order payment amount.")
+
+    if amount != amount.to_integral_value():
+        raise ValidationError(
+            "Zibal only accepts integer Rial amounts."
+        )
+
+    #TODO : some how we need figure that how to know which customer wants to pay
+
+    # Validate payer
+    if payer is not None and payer.pk != order.customer_id:
+        raise ValidationError(
+            "Payer does not belong to this order."
+        )
+
+    # Create payment attempt
+    payment = create_payment_attempt(
+        amount=amount,
+        payment_method=Payment.PaymentMethod.ONLINE_MOCK_GATEWAY,
+        gateway="ZIBAL",
+        order=order,
+        payer=payer,
+    )
+
+    # Prepare Zibal request
+    payload = {
+        "merchant": settings.ZIBAL_MERCHANT,
+        "amount": int(amount),
+        "callbackUrl": return_url,
+        "orderId": str(order.pk),
+        "description": f"Payment for order {order.order_number}",
+    }
+
+    # Add customer mobile if available
+    if order.recipient_phone:
+        payload["mobile"] = str(order.recipient_phone)
+
+    # Send payment request
+    try:
+        response = requests.post(
+            ZIBAL_REQUEST_URL,
+            json=payload,
+            timeout=15,
+        )
+        response.raise_for_status()
+        result = response.json()
+
+    except requests.RequestException as exc:
+        # The request may have reached Zibal.
+        # Keep payment pending until its state can be reconciled.
+        raise RuntimeError(
+            "Could not communicate with Zibal. "
+            "Payment state is uncertain."
+        ) from exc
+
+    except ValueError as exc:
+        raise RuntimeError(
+            "Invalid response received from Zibal. "
+            "Payment state is uncertain."
+        ) from exc
+
+    # Check Zibal response
+    if result.get("result") != 100:
+        payment.status = Payment.Status.FAILED
+        payment.save(update_fields=["status"])
+
+        raise ValidationError(
+            f"Zibal rejected payment request: "
+            f"{result.get('message', 'Unknown error')}"
+        )
+
+    track_id = result.get("trackId")
+
+    if not track_id:
+        raise RuntimeError(
+            "Zibal response did not contain a trackId. "
+            "Payment state is uncertain."
+        )
+
+    # Save Zibal transaction ID
+    payment.provider_transaction_id = str(track_id)
+    payment.save(update_fields=["provider_transaction_id"])
+
+    # Return payment information
+    return {
+        "payment": payment,
+        "payment_url": ZIBAL_PAYMENT_URL.format(
+            track_id=track_id
+        ),
+        "track_id": track_id,
+    }
+
+def handle_payment_callback(
+    gateway_name: str,
+    payload: dict,
+    signature: str | None = None,
+) -> dict:
+
+    # Validate gateway
+    gateway_name = gateway_name.strip().upper()
+
+    if gateway_name != "ZIBAL":
+        raise ValidationError("Unsupported payment gateway.")
+
+    # Extract callback data
+    track_id = payload.get("trackId")
+
+    if not track_id:
+        raise ValidationError("Missing Zibal trackId.")
+
+    try:
+        track_id = int(track_id)
+    except (TypeError, ValueError):
+        raise ValidationError("Invalid Zibal trackId.")
+
+    # Find payment attempt
+    try:
+        payment = Payment.objects.get(
+            provider="ZIBAL",
+            provider_transaction_id=str(track_id),
+        )
+    except Payment.DoesNotExist:
+        raise ValidationError("Payment attempt not found.")
+
+    # Validate payment method
+    if payment.payment_method != Payment.PaymentMethod.ONLINE_MOCK_GATEWAY:
+        raise ValidationError("Invalid payment method for Zibal.")
+
+    # Already settled
+    if payment.status == Payment.Status.SUCCESS:
+        return {
+            "success": True,
+            "already_processed": True,
+            "payment": payment,
+        }
+
+    # Only pending payments can be verified
+    if payment.status != Payment.Status.PENDING:
+        raise ValidationError("Payment is not pending.")
+
+    # Check callback claims
+    callback_success = str(payload.get("success", ""))
+
+    if callback_success not in ("1", "true", "True"):
+        return {
+            "success": False,
+            "payment": payment,
+            "message": "Gateway callback does not indicate success.",
+        }
+
+    # Verify directly with Zibal
+    verification_result = verify_payment(
+        payment=payment,
+        gateway_response=payload,
+    )
+
+    return {
+        "success": verification_result["success"],
+        "already_processed": verification_result.get(
+            "already_verified", False
+        ),
+        "payment": payment,
+        "verification_result": verification_result,
+    }
+
+def verify_payment(
+    payment: Payment,
+    gateway_response: dict | None = None,
+) -> dict:
+
+    # Validate payment provider
+    if payment.provider != "ZIBAL":
+        raise ValidationError("Unsupported payment provider.")
+
+    # Validate payment method
+    if payment.payment_method != Payment.PaymentMethod.ONLINE_MOCK_GATEWAY:
+        raise ValidationError("Only online payments can be verified.")
+
+    # Validate payment transaction ID
+    if not payment.provider_transaction_id:
+        raise ValidationError("Payment has no Zibal track ID.")
+
+    # Check current payment status
+    if payment.status == Payment.Status.SUCCESS:
+        return {
+            "success": True,
+            "already_verified": True,
+            "payment": payment,
+        }
+
+    if payment.status != Payment.Status.PENDING:
+        raise ValidationError("Payment is not pending.")
+
+    # Verify payment directly with Zibal
+    payload = {
+        "merchant": settings.ZIBAL_MERCHANT,
+        "trackId": int(payment.provider_transaction_id),
+    }
+
+    try:
+        response = requests.post(
+            ZIBAL_VERIFY_URL,
+            json=payload,
+            timeout=15,
+        )
+        response.raise_for_status()
+        result = response.json()
+
+    except requests.RequestException as exc:
+        raise RuntimeError(
+            "Could not communicate with Zibal."
+        ) from exc
+
+    except ValueError as exc:
+        raise RuntimeError(
+            "Invalid response received from Zibal."
+        ) from exc
+
+    # Handle Zibal response
+    result_code = result.get("result")
+
+    if result_code == 100:
+        return {
+            "success": True,
+            "already_verified": False,
+            "track_id": payment.provider_transaction_id,
+            "amount": result.get("amount"),
+            "paid_at": result.get("paidAt"),
+            "ref_number": result.get("refNumber"),
+            "raw_response": result,
+        }
+
+    if result_code == 201:
+        return {
+            "success": False,
+            "already_verified": True,
+            "track_id": payment.provider_transaction_id,
+            "raw_response": result,
+        }
+
+    if result_code == 202:
+        return {
+            "success": False,
+            "already_verified": False,
+            "track_id": payment.provider_transaction_id,
+            "raw_response": result,
+        }
+
+    raise ValidationError(
+        f"Zibal verification failed: "
+        f"{result.get('message', 'Unknown error')}"
+    )
+
+from django.core.exceptions import ValidationError
+from django.db import transaction
+from django.utils import timezone
+
+from Wallet.services import (
+    process_wallet_transaction,
+)
+
+
+@transaction.atomic
+def confirm_payment(
+    payment: Payment,
+    verification_result: PaymentVerificationResult,
+    actor=None,
+) -> Payment:
+
+    # Lock payment
+    try:
+        payment = (
+            Payment.objects
+            .select_for_update()
+            .get(pk=payment.pk)
+        )
+    except Payment.DoesNotExist:
+        raise ValidationError("Payment does not exist.")
+
+    # Handle already confirmed payment
+    if payment.status == Payment.Status.SUCCESS:
+        return payment
+
+    if payment.status != Payment.Status.PENDING:
+        raise ValidationError(
+            "Only pending payments can be confirmed."
+        )
+
+    # Validate gateway verification result
+    if verification_result.get("success") is not True:
+        raise ValidationError(
+            "Payment has not been successfully verified."
+        )
+
+    if payment.payment_method != Payment.PaymentMethod.ONLINE_MOCK_GATEWAY:
+        raise ValidationError(
+            "Only verified online payments can be confirmed."
+        )
+
+    if payment.provider != "ZIBAL":
+        raise ValidationError("Unsupported payment provider.")
+
+    # Validate verified amount
+    verified_amount = verification_result.get("amount")
+
+    if isinstance(verified_amount, bool) or not isinstance(
+        verified_amount, (int, Decimal)
+    ):
+        raise ValidationError(
+            "Invalid verified payment amount."
+        )
+
+    verified_amount = Decimal(verified_amount)
+
+    if (
+        not verified_amount.is_finite()
+        or verified_amount != payment.amount
+    ):
+        raise ValidationError(
+            "Verified amount does not match payment amount."
+        )
+
+    # Validate transaction reference
+    track_id = verification_result.get("track_id")
+
+    if (
+        track_id is not None
+        and str(track_id) != payment.provider_transaction_id
+    ):
+        raise ValidationError(
+            "Gateway transaction reference does not match."
+        )
+
+    now = timezone.now()
+
+    # Confirm Order payment
+    if payment.order_id is not None:
+
+        order = (
+            Order.objects
+            .select_for_update()
+            .get(pk=payment.order_id)
+        )
+
+        if order.status != Order.Status.PENDING:
+            raise ValidationError(
+                "Order is not in pending status."
+            )
+
+        if (
+            payment.payment_method
+            != Payment.PaymentMethod.ONLINE_MOCK_GATEWAY
+        ):
+            raise ValidationError(
+                "Invalid payment method for online order payment."
+            )
+
+        if payment.amount != order.total_retail_price:
+            raise ValidationError(
+                "Payment amount does not match order total."
+            )
+
+        order.status = Order.Status.PAID
+        order.paid_at = now
+
+        order.save(
+            update_fields=[
+                "status",
+                "paid_at",
+                "updated_at",
+            ]
+        )
+
+    # Confirm WalletTopUp payment
+    elif payment.wallet_top_up_id is not None:
+        #TODO : Create wallet service
+        wallet_top_up = (
+            WalletTopUp.objects
+            .select_for_update()
+            .select_related("wallet")
+            .get(pk=payment.wallet_top_up_id)
+        )
+
+        if wallet_top_up.status != WalletTopUp.Status.PENDING:
+            raise ValidationError(
+                "Wallet top-up is not pending."
+            )
+
+        if payment.amount != wallet_top_up.amount:
+            raise ValidationError(
+                "Payment amount does not match wallet top-up amount."
+            )
+
+        wallet_top_up.status = WalletTopUp.Status.SUCCESS
+        wallet_top_up.paid_at = now
+
+        wallet_top_up.save(
+            update_fields=[
+                "status",
+                "paid_at",
+            ]
+        )
+
+        # Credit wallet through WalletService
+        process_wallet_transaction(
+            wallet=wallet_top_up.wallet,
+            entry_type="CREDIT",
+            amount=wallet_top_up.amount,
+            source_type="WALLET_TOP_UP",
+            source_id=wallet_top_up.pk,
+            idempotency_key=(
+                f"WALLET_TOP_UP:{wallet_top_up.pk}:CREDIT"
+            ),
+            description="Wallet top-up payment",
+            actor=actor,
+        )
+
+    else:
+        raise ValidationError(
+            "Payment must belong to an Order or WalletTopUp."
+        )
+
+    # Confirm payment
+    payment.status = Payment.Status.SUCCESS
+    payment.paid_at = now
+
+    payment.save(
+        update_fields=[
+            "status",
+            "paid_at",
+        ]
+    )
+
+    return payment
+
