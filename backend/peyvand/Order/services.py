@@ -9,12 +9,14 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Sum
 
+from Payment.models import Payment
+from Payment.services import create_payment_attempt, initiate_order_payment
 from .models import Order, OrderItem
 from Product.models import Product
 from History.services import record_order_status_history
 from CustomerContact.services import validate_customer_ownership
 from Wallet.models import Wallet, LedgerEntry
-from Wallet.services import credit_wallet
+from Wallet.services import credit_wallet, debit_wallet
 
 from datetime import datetime
 from django.utils import timezone
@@ -429,7 +431,6 @@ def cancel_order(
     order.save(update_fields=["cancelled_at", "updated_at"])
 
     return order
-#TODO : funcs we need : submit order , check order volume eligibility , settle order retail profilt
 
 @transaction.atomic
 def settle_order_retail_profit(
@@ -469,4 +470,120 @@ def settle_order_retail_profit(
         return order
 
     raise ValidationError("Invalid profit settlement method.")
+
+@transaction.atomic
+def submit_order(
+    order: Order,
+    actor=None,
+    gateway: str = "ZIBAL",
+    return_url: str | None = None,
+) -> dict:
+
+    # Lock and retrieve order
+    try:
+        order = Order.objects.select_for_update().get(pk=order.pk)
+    except Order.DoesNotExist:
+        raise ValidationError("Order does not exist.")
+
+    # Validate order
+    validate_order(
+        order=order,
+        require_items=True,
+        check_product_availability=True,
+    )
+
+    # Wallet payment
+    if order.payment_method == Order.PaymentMethod.WALLET:
+
+        # Validate actor
+        if actor is None or actor.pk != order.member.user_id:
+            raise ValidationError(
+                "Only the order owner can pay using their wallet."
+            )
+
+        # Create payment attempt
+        payment = create_payment_attempt(
+            amount=order.total_member_price,
+            payment_method=Payment.PaymentMethod.WALLET,
+            order=order,
+            payer=actor,
+            idempotency_key=f"ORDER:{order.pk}:WALLET_PAYMENT",
+        )
+
+        if payment.status != Payment.Status.PENDING:
+            raise ValidationError(
+                "This wallet payment attempt is not pending."
+            )
+
+        # Lock wallet
+        try:
+            wallet = Wallet.objects.select_for_update().get(
+                member=order.member
+            )
+        except Wallet.DoesNotExist:
+            raise ValidationError("Member wallet does not exist.")
+
+        if not wallet.is_active:
+            raise ValidationError("Member wallet is inactive.")
+
+        # Debit wallet
+        debit_wallet(
+            wallet=wallet,
+            amount=order.total_member_price,
+            source_type=LedgerEntry.SourceType.ORDER_PAYMENT,
+            source_id=order.pk,
+            description=f"Payment for order {order.order_number}",
+            actor=actor,
+        )
+
+        # Mark payment as successful
+        paid_at = timezone.now()
+
+        payment.status = Payment.Status.SUCCESS
+        payment.paid_at = paid_at
+        payment.save(update_fields=["status", "paid_at"])
+
+        # Update order payment timestamp
+        order.paid_at = paid_at
+        order.save(update_fields=["paid_at", "updated_at"])
+
+        # Change order status and record history
+        order = change_order_status(
+            order=order,
+            new_status=Order.Status.PAID,
+            actor=actor,
+            reason="Order paid successfully using wallet.",
+            metadata={
+                "payment_id": payment.pk,
+                "payment_method": Payment.PaymentMethod.WALLET,
+            },
+        )
+
+        return {
+            "payment": payment,
+            "payment_url": None,
+            "track_id": None,
+        }
+
+    # Online payment
+    elif order.payment_method == Order.PaymentMethod.PUBLIC_MOCK_LINK:
+
+        if not return_url:
+            raise ValidationError(
+                "A return URL is required for online payments."
+            )
+
+        result = initiate_order_payment(
+            order=order,
+            gateway=gateway,
+            payer=order.customer,
+            return_url=return_url,
+        )
+
+        return result
+
+    raise ValidationError("Unsupported order payment method.")
+
+#TODO : funcs we need : check order volume eligibility
+
 

@@ -45,6 +45,8 @@ class PaymentVerificationResult(TypedDict, total=False):
 
 
 #TODO : wo need to create wallet topUP first ,
+
+#TODO : idempotency_key = f"ORDER:{order.pk}:WALLET_PAYMENT"
 @transaction.atomic
 def create_payment_attempt(
     amount: Decimal,
