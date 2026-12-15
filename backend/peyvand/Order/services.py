@@ -13,6 +13,8 @@ from .models import Order, OrderItem
 from Product.models import Product
 from History.services import record_order_status_history
 from CustomerContact.services import validate_customer_ownership
+from Wallet.models import Wallet, LedgerEntry
+from Wallet.services import credit_wallet
 
 from datetime import datetime
 from django.utils import timezone
@@ -362,26 +364,21 @@ def mark_order_delivered(
     delivered_at: datetime | None = None,
 ) -> Order:
 
-    # Lock and retrieve the order.
     try:
         order = Order.objects.select_for_update().get(pk=order.pk)
     except Order.DoesNotExist:
         raise ValidationError("Order does not exist.")
 
-    # Only shipped orders can be delivered.
     if order.status != Order.Status.SHIPPED:
         raise ValidationError(
             "Only shipped orders can be marked as delivered."
         )
 
-    # Determine delivery time.
     delivered_at = delivered_at or timezone.now()
 
-    # Save delivery timestamp.
     order.delivered_at = delivered_at
     order.save(update_fields=["delivered_at", "updated_at"])
 
-    # Change status and record history.
     order = change_order_status(
         order=order,
         new_status=Order.Status.DELIVERED,
@@ -392,8 +389,13 @@ def mark_order_delivered(
         },
     )
 
-    return order
+    # Settle retail profit after successful delivery.
+    settle_order_retail_profit(
+        order=order,
+        actor=actor,
+    )
 
+    return order
 @transaction.atomic
 def cancel_order(
     order: Order,
@@ -429,7 +431,42 @@ def cancel_order(
     return order
 #TODO : funcs we need : submit order , check order volume eligibility , settle order retail profilt
 
+@transaction.atomic
+def settle_order_retail_profit(
+    order: Order,
+    actor=None,
+) -> Order:
 
+    order = Order.objects.select_for_update().get(pk=order.pk)
 
+    if order.status != Order.Status.DELIVERED:
+        raise ValidationError(
+            "Only delivered orders can have their retail profit settled."
+        )
 
+    if order.profit_settlement_method == Order.ProfitSettlementMethod.EXTERNAL:
+        return order
+
+    if order.profit_settlement_method == Order.ProfitSettlementMethod.WALLET:
+
+        if order.total_profit <= 0:
+            return order
+
+        wallet = Wallet.objects.get(member=order.member)
+
+        if not wallet.is_active:
+            raise ValidationError("Member wallet is inactive.")
+
+        credit_wallet(
+            wallet=wallet,
+            amount=order.total_profit,
+            source_type=LedgerEntry.SourceType.RETAIL_PROFIT,
+            source_id=order.pk,
+            description=f"Retail profit for order {order.order_number}",
+            actor=actor,
+        )
+
+        return order
+
+    raise ValidationError("Invalid profit settlement method.")
 

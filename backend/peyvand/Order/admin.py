@@ -2,7 +2,11 @@
 from django.contrib import admin
 
 from .models import Order, OrderItem
+from django.contrib import admin, messages
+from django.core.exceptions import ValidationError
 
+from .models import Order, OrderItem
+from .services import mark_order_delivered
 
 class OrderItemInline(admin.TabularInline):
     model = OrderItem
@@ -172,6 +176,40 @@ class OrderAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+    @admin.action(description="Mark selected orders as delivered")
+    def mark_orders_delivered(modeladmin, request, queryset):
+
+        success_count = 0
+        error_count = 0
+
+        for order in queryset:
+            try:
+                mark_order_delivered(
+                    order=order,
+                    actor=request.user,
+                )
+                success_count += 1
+
+            except ValidationError as exc:
+                error_count += 1
+
+                messages.error(
+                    request,
+                    f"{order.order_number}: {exc}",
+                )
+
+        if success_count:
+            messages.success(
+                request,
+                f"{success_count} order(s) marked as delivered.",
+            )
+
+        if error_count:
+            messages.warning(
+                request,
+                f"{error_count} order(s) could not be delivered.",
+            )
 
 
 @admin.register(OrderItem)
