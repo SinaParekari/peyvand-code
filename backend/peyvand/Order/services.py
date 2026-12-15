@@ -14,6 +14,13 @@ from Product.models import Product
 from History.services import record_order_status_history
 from CustomerContact.services import validate_customer_ownership
 
+from datetime import datetime
+from django.utils import timezone
+from django.contrib.auth import get_user_model
+
+from History.services import change_order_status
+
+User = get_user_model()
 
 #✅
 @transaction.atomic
@@ -347,7 +354,80 @@ def update_order_item(
 
     return order_item
 
-#TODO : funcs we need : submit order ,mark order delivered ,cancel order , check order volume eligibility , settle order retail profilt
+
+@transaction.atomic
+def mark_order_delivered(
+    order: Order,
+    actor: User,
+    delivered_at: datetime | None = None,
+) -> Order:
+
+    # Lock and retrieve the order.
+    try:
+        order = Order.objects.select_for_update().get(pk=order.pk)
+    except Order.DoesNotExist:
+        raise ValidationError("Order does not exist.")
+
+    # Only shipped orders can be delivered.
+    if order.status != Order.Status.SHIPPED:
+        raise ValidationError(
+            "Only shipped orders can be marked as delivered."
+        )
+
+    # Determine delivery time.
+    delivered_at = delivered_at or timezone.now()
+
+    # Save delivery timestamp.
+    order.delivered_at = delivered_at
+    order.save(update_fields=["delivered_at", "updated_at"])
+
+    # Change status and record history.
+    order = change_order_status(
+        order=order,
+        new_status=Order.Status.DELIVERED,
+        actor=actor,
+        reason="Order delivered successfully.",
+        metadata={
+            "delivered_at": delivered_at.isoformat(),
+        },
+    )
+
+    return order
+
+@transaction.atomic
+def cancel_order(
+    order: Order,
+    actor: User,
+    reason: str,
+) -> Order:
+
+    # Validate cancellation reason.
+    if not reason or not reason.strip():
+        raise ValidationError("Cancellation reason is required.")
+
+    # Lock and retrieve the order.
+    try:
+        order = Order.objects.select_for_update().get(pk=order.pk)
+    except Order.DoesNotExist:
+        raise ValidationError("Order does not exist.")
+
+    # Change status and record history.
+    order = change_order_status(
+        order=order,
+        new_status=Order.Status.CANCELLED,
+        actor=actor,
+        reason=reason.strip(),
+        metadata={
+            "cancelled_at": timezone.now().isoformat(),
+        },
+    )
+
+    # Save cancellation timestamp.
+    order.cancelled_at = timezone.now()
+    order.save(update_fields=["cancelled_at", "updated_at"])
+
+    return order
+#TODO : funcs we need : submit order , check order volume eligibility , settle order retail profilt
 
 
 
