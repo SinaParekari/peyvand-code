@@ -21,7 +21,17 @@ ZIBAL_REQUEST_URL = "https://gateway.zibal.ir/v1/request"
 ZIBAL_PAYMENT_URL = "https://gateway.zibal.ir/start/{track_id}"
 ZIBAL_VERIFY_URL = "https://gateway.zibal.ir/v1/verify"
 
+class PaymentInitiationError(Exception):
 
+    def __init__(
+        self,
+        message: str,
+        payment: Payment,
+        uncertain: bool = False,
+    ):
+        self.payment = payment
+        self.uncertain = uncertain
+        super().__init__(message)
 
 class PaymentVerificationResult(TypedDict, total=False):
     success: bool
@@ -326,6 +336,130 @@ def initiate_order_payment(
         ),
         "track_id": track_id,
     }
+
+
+def initiate_wallet_topup_payment(
+    wallet_top_up: WalletTopUp,
+    gateway: str,
+    payer: User,
+    return_url: str,
+) -> dict:
+
+    # Validate gateway
+    if not isinstance(gateway, str) or gateway.strip().upper() != "ZIBAL":
+        raise ValidationError("Unsupported payment gateway.")
+
+    gateway = "ZIBAL"
+
+    # Validate callback URL
+    if not return_url:
+        raise ValidationError("Callback URL is required.")
+
+    # Validate top-up amount
+    amount = wallet_top_up.amount
+
+    if (
+        not isinstance(amount, Decimal)
+        or not amount.is_finite()
+        or amount <= 0
+    ):
+        raise ValidationError("Invalid wallet top-up amount.")
+
+    if amount != amount.to_integral_value():
+        raise ValidationError(
+            "Zibal only accepts integer Rial amounts."
+        )
+
+    # Validate payer
+    if payer.pk != wallet_top_up.wallet.member.user_id:
+        raise ValidationError(
+            "Payer does not own this wallet top-up."
+        )
+
+    # Create payment attempt
+    payment = create_payment_attempt(
+        amount=amount,
+        payment_method=Payment.PaymentMethod.ONLINE_MOCK_GATEWAY,
+        gateway=gateway,
+        wallet_top_up=wallet_top_up,
+        payer=payer,
+    )
+
+    # Prepare Zibal request
+    payload = {
+        "merchant": settings.ZIBAL_MERCHANT,
+        "amount": int(amount),
+        "callbackUrl": return_url,
+        "orderId": str(wallet_top_up.pk),
+        "description": f"Wallet top-up #{wallet_top_up.pk}",
+    }
+
+    # Send payment request
+    try:
+        response = requests.post(
+            ZIBAL_REQUEST_URL,
+            json=payload,
+            timeout=15,
+        )
+
+        response.raise_for_status()
+        result = response.json()
+
+    except (requests.RequestException, ValueError) as exc:
+        raise PaymentInitiationError(
+            message=(
+                "Could not communicate with Zibal. "
+                "Payment state is uncertain."
+            ),
+            payment=payment,
+            uncertain=True,
+        ) from exc
+
+    # Validate response structure
+    if not isinstance(result, dict):
+        raise PaymentInitiationError(
+            message="Invalid response received from Zibal.",
+            payment=payment,
+            uncertain=True,
+        )
+
+    # Check Zibal response
+    if result.get("result") != 100:
+        raise PaymentInitiationError(
+            message=(
+                f"Zibal rejected payment request: "
+                f"{result.get('message', 'Unknown error')}"
+            ),
+            payment=payment,
+            uncertain=False,
+        )
+
+    # Extract track ID
+    track_id = result.get("trackId")
+
+    if not track_id:
+        raise PaymentInitiationError(
+            message="Zibal response did not contain a trackId.",
+            payment=payment,
+            uncertain=True,
+        )
+
+    # Save Zibal transaction ID
+    payment.provider_transaction_id = str(track_id)
+
+    payment.save(
+        update_fields=["provider_transaction_id"]
+    )
+
+    # Return payment information
+    return {
+        "payment": payment,
+        "payment_url": ZIBAL_PAYMENT_URL.format(
+            track_id=track_id
+        ),
+        "track_id": track_id,
+    }
+
 
 def handle_payment_callback(
     gateway_name: str,

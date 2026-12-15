@@ -7,6 +7,10 @@ from django.core.exceptions import ValidationError
 from .models import Wallet, LedgerEntry, WalletTopUp
 from Payment.models import Payment
 from django.contrib.auth import get_user_model
+from datetime import timedelta
+from django.db import transaction
+from django.utils import timezone
+
 
 
 User = get_user_model()
@@ -20,6 +24,30 @@ def generate_idempotency_key(
 ) -> str:
 
     return f"{source_type}:{source_id}:{entry_type}"
+
+
+@transaction.atomic
+def expire_topups() -> int:
+    expiration_time = timezone.now() - timedelta(hours=24)
+
+    expired_topups = (
+        WalletTopUp.objects
+        .select_for_update()
+        .filter(
+            status=WalletTopUp.Status.PENDING,
+            created_at__lte=expiration_time,
+        )
+        .exclude(
+            payments__status__in=[
+                Payment.Status.PENDING,
+                Payment.Status.SUCCESS,
+            ]
+        )
+    )
+
+    return expired_topups.update(
+        status=WalletTopUp.Status.FAILED
+    )
 
 @transaction.atomic
 def create_wallet(member: MemberProfile) -> Wallet:
@@ -425,6 +453,52 @@ def cancel_topup(
 
     # 3. Change TopUp status
     wallet_top_up.status = WalletTopUp.Status.CANCELLED
+
+    wallet_top_up.save(
+        update_fields=["status"]
+    )
+
+    return wallet_top_up
+
+@transaction.atomic
+def fail_topup(
+    wallet_top_up: WalletTopUp,
+) -> WalletTopUp:
+
+    # 1. Lock and retrieve the TopUp
+    try:
+        wallet_top_up = (
+            WalletTopUp.objects
+            .select_for_update()
+            .get(pk=wallet_top_up.pk)
+        )
+    except WalletTopUp.DoesNotExist:
+        raise ValidationError("Wallet top-up does not exist.")
+
+    # 2. Only pending top-ups can be failed
+    if wallet_top_up.status != WalletTopUp.Status.PENDING:
+        raise ValidationError(
+            "Only pending top-ups can be failed."
+        )
+
+    # 3. Check expiration (24 hours)
+    expiration_time = timezone.now() - timedelta(hours=24)
+
+    if wallet_top_up.created_at > expiration_time:
+        raise ValidationError(
+            "Wallet top-up has not expired yet."
+        )
+
+    # 4. Prevent failure if a successful payment exists
+    if wallet_top_up.payments.filter(
+        status=Payment.Status.SUCCESS
+    ).exists():
+        raise ValidationError(
+            "Cannot fail a top-up with a successful payment."
+        )
+
+    # 5. Mark TopUp as failed
+    wallet_top_up.status = WalletTopUp.Status.FAILED
 
     wallet_top_up.save(
         update_fields=["status"]

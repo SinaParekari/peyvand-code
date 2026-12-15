@@ -347,6 +347,8 @@ def update_order_item(
 
     return order_item
 
+#TODO : funcs we need : submit order ,mark order delivered ,cancel order , check order volume eligibility , settle order retail profilt
+
 
 
 
