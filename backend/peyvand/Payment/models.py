@@ -89,6 +89,17 @@ class Payment(models.Model):
         blank=True,
     )
 
+    failure_reason_code = models.CharField(
+        max_length=100,
+        null=True,
+        blank=True,
+    )
+
+    failure_reason_message = models.TextField(
+        null=True,
+        blank=True,
+    )
+
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

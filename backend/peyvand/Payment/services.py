@@ -11,9 +11,7 @@ from .models import Payment
 from Order.models import Order
 from Wallet.models import WalletTopUp
 from CustomerContact.models import CustomerContact
-from Wallet.services import (
-    process_wallet_transaction,
-)
+from Wallet.services import complete_topup
 
 from django.contrib.auth import get_user_model
 from django.utils import timezone
@@ -300,6 +298,7 @@ def initiate_order_payment(
 
     # Check Zibal response
     if result.get("result") != 100:
+        #TODO : this save will not apply because this func is atomic, we need to mark fail the pay in view
         payment.status = Payment.Status.FAILED
         payment.save(update_fields=["status"])
 
@@ -307,7 +306,6 @@ def initiate_order_payment(
             f"Zibal rejected payment request: "
             f"{result.get('message', 'Unknown error')}"
         )
-
     track_id = result.get("trackId")
 
     if not track_id:
@@ -533,22 +531,10 @@ def confirm_payment(
     # Validate verified amount
     verified_amount = verification_result.get("amount")
 
-    if isinstance(verified_amount, bool) or not isinstance(
-        verified_amount, (int, Decimal)
-    ):
-        raise ValidationError(
-            "Invalid verified payment amount."
-        )
-
-    verified_amount = Decimal(verified_amount)
-
-    if (
-        not verified_amount.is_finite()
-        or verified_amount != payment.amount
-    ):
-        raise ValidationError(
-            "Verified amount does not match payment amount."
-        )
+    validate_payment_amount(
+        payment=payment,
+        verified_amount=verified_amount,
+    )
 
     # Validate transaction reference
     track_id = verification_result.get("track_id")
@@ -577,6 +563,7 @@ def confirm_payment(
                 "Order is not in pending status."
             )
 
+        # This is a separate business validation.
         if payment.amount != order.total_retail_price:
             raise ValidationError(
                 "Payment amount does not match order total."
@@ -593,7 +580,6 @@ def confirm_payment(
             ]
         )
 
-        # Mark payment as successful
         payment.status = Payment.Status.SUCCESS
         payment.paid_at = now
 
@@ -604,7 +590,6 @@ def confirm_payment(
     # Confirm WalletTopUp payment
     elif payment.wallet_top_up_id is not None:
 
-        # Mark payment as successful first
         payment.status = Payment.Status.SUCCESS
         payment.paid_at = now
 
@@ -612,7 +597,6 @@ def confirm_payment(
             update_fields=["status", "paid_at"]
         )
 
-        # Complete top-up through WalletTopUpService
         complete_topup(
             wallet_top_up=payment.wallet_top_up,
             payment=payment,
@@ -625,3 +609,201 @@ def confirm_payment(
         )
 
     return payment
+
+
+@transaction.atomic
+def mark_payment_failed(
+    payment: Payment,
+    reason_code: str,
+    reason_message: str | None = None,
+    gateway_reference: str | None = None,
+    actor: User | None = None,
+) -> Payment:
+
+    # Lock payment
+    try:
+        payment = (
+            Payment.objects
+            .select_for_update()
+            .get(pk=payment.pk)
+        )
+    except Payment.DoesNotExist:
+        raise ValidationError("Payment does not exist.")
+
+    # Validate current status
+    if payment.status == Payment.Status.FAILED:
+        return payment
+
+    if payment.status != Payment.Status.PENDING:
+        raise ValidationError(
+            "Only pending payments can be marked as failed."
+        )
+
+    # Validate failure reason
+    if not isinstance(reason_code, str) or not reason_code.strip():
+        raise ValidationError(
+            "Failure reason code is required."
+        )
+
+    if reason_message is not None and not isinstance(
+        reason_message, str
+    ):
+        raise ValidationError(
+            "Failure reason message must be a string."
+        )
+
+    # Update payment
+    payment.status = Payment.Status.FAILED
+    payment.failure_reason_code = reason_code.strip()
+    payment.failure_reason_message = (
+        reason_message.strip()
+        if reason_message
+        else None
+    )
+
+    payment.save(
+        update_fields=[
+            "status",
+            "failure_reason_code",
+            "failure_reason_message",
+        ]
+    )
+
+    return payment
+
+def validate_payment_amount(
+    payment: Payment,
+    verified_amount: int | Decimal,
+) -> bool:
+
+    if isinstance(verified_amount, bool) or not isinstance(
+        verified_amount, (int, Decimal)
+    ):
+        raise ValidationError("Invalid verified payment amount.")
+
+    verified_amount = Decimal(verified_amount)
+
+    if not verified_amount.is_finite() or verified_amount <= 0:
+        raise ValidationError("Verified amount must be positive and finite.")
+
+    if not payment.amount.is_finite() or payment.amount <= 0:
+        raise ValidationError("Payment amount is invalid.")
+
+    if verified_amount != payment.amount:
+        raise ValidationError(
+            "Verified amount does not match payment amount."
+        )
+
+    return True
+
+def reconcile_payment(
+    payment: Payment,
+    actor=None,
+) -> dict:
+
+    # Get fresh payment data without locking
+    try:
+        payment = Payment.objects.get(pk=payment.pk)
+    except Payment.DoesNotExist:
+        raise ValidationError("Payment does not exist.")
+
+    # Validate payment provider
+    if payment.provider != "ZIBAL":
+        raise ValidationError("Unsupported payment provider.")
+
+    # Validate payment method
+    if payment.payment_method != Payment.PaymentMethod.ONLINE_MOCK_GATEWAY:
+        raise ValidationError(
+            "Only online gateway payments can be reconciled."
+        )
+
+    # Handle already settled payments
+    if payment.status == Payment.Status.SUCCESS:
+        return {
+            "success": True,
+            "reconciled": False,
+            "payment": payment,
+            "message": "Payment is already successful.",
+        }
+
+    if payment.status == Payment.Status.FAILED:
+        return {
+            "success": False,
+            "reconciled": False,
+            "payment": payment,
+            "message": "Payment is already failed.",
+        }
+
+    if payment.status != Payment.Status.PENDING:
+        raise ValidationError("Invalid payment status.")
+
+    if not payment.provider_transaction_id:
+        raise ValidationError(
+            "Payment has no Zibal track ID."
+        )
+
+    # Verify payment with Zibal (outside database transaction)
+    verification_result = verify_payment(
+        payment=payment,
+    )
+
+    # Handle successful verification
+    if verification_result["success"]:
+
+        payment = confirm_payment(
+            payment=payment,
+            verification_result=verification_result,
+            actor=actor,
+        )
+
+        return {
+            "success": True,
+            "reconciled": True,
+            "payment": payment,
+            "message": "Payment successfully reconciled.",
+        }
+
+    # Handle already verified payment
+    if verification_result.get("already_verified"):
+
+        return {
+            "success": False,
+            "reconciled": False,
+            "payment": payment,
+            "message": (
+                "Payment was already verified by Zibal. "
+                "Further inquiry is required."
+            ),
+        }
+
+    # Handle definitive failed verification
+    raw_response = verification_result.get("raw_response", {})
+    result_code = raw_response.get("result")
+
+    if result_code == 202:
+
+        payment = mark_payment_failed(
+            payment=payment,
+            reason_code=str(result_code),
+            reason_message=raw_response.get(
+                "message",
+                "Zibal verification failed.",
+            ),
+            actor=actor,
+        )
+
+        return {
+            "success": False,
+            "reconciled": True,
+            "payment": payment,
+            "message": "Payment was marked as failed.",
+        }
+
+    # Unknown result: keep payment pending
+    return {
+        "success": False,
+        "reconciled": False,
+        "payment": payment,
+        "message": "Payment status remains uncertain.",
+    }
+
