@@ -336,6 +336,24 @@ class PayoutRequest(models.Model):
         blank=True,
     )
 
+    failed_reason = models.TextField(
+        blank=True,
+        default="",
+    )
+
+    failed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="failed_payout_requests",
+    )
+
+    failed_at = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -403,6 +421,28 @@ class PayoutRequest(models.Model):
                     | ~Q(rejection_reason="")
                 ),
                 name="payout_rejection_reason_required",
+            ),
+
+            models.CheckConstraint(
+                condition=(
+                        Q(
+                            status="FAILED",
+                            failed_by__isnull=False,
+                            failed_at__isnull=False,
+                        )
+                        | Q(
+                    status__in=[
+                        "PENDING",
+                        "APPROVED",
+                        "REJECTED",
+                        "PAID",
+                    ],
+                    failed_by__isnull=True,
+                    failed_at__isnull=True,
+                    failed_reason="",
+                )
+                ),
+                name="payout_failure_data_valid",
             ),
         ]
 

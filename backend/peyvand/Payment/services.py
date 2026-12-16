@@ -4,14 +4,19 @@ import requests
 from typing import TypedDict, Any
 
 from django.conf import settings
-from django.core.exceptions import ValidationError
+from django.core.exceptions import ValidationError, PermissionDenied
 from django.db import transaction
+from django.db.models import Sum
 
 from .models import Payment
 from Order.models import Order
-from Wallet.models import WalletTopUp
+from Wallet.models import WalletTopUp, Wallet, LedgerEntry
 from CustomerContact.models import CustomerContact
 from Wallet.services import complete_topup
+from Payment.models import PayoutRequest
+from Wallet.services import debit_wallet, credit_wallet
+from MLMConfig.models import MLMSystemConfig
+from Member.models import MemberProfile
 
 from django.contrib.auth import get_user_model
 from django.utils import timezone
@@ -21,6 +26,7 @@ ZIBAL_REQUEST_URL = "https://gateway.zibal.ir/v1/request"
 ZIBAL_PAYMENT_URL = "https://gateway.zibal.ir/start/{track_id}"
 ZIBAL_VERIFY_URL = "https://gateway.zibal.ir/v1/verify"
 
+#region Payment services
 class PaymentInitiationError(Exception):
 
     def __init__(
@@ -942,4 +948,355 @@ def reconcile_payment(
         "payment": payment,
         "message": "Payment status remains uncertain.",
     }
+#endregion
 
+#region Payout service
+ADMIN_ROLES = {
+    User.Role.SUPER_ADMIN,
+    User.Role.MANAGER,
+    User.Role.OPERATOR,
+}
+
+
+def _require_admin(actor: User) -> None:
+    if not actor or actor.role not in ADMIN_ROLES:
+        raise PermissionDenied(
+            "You are not allowed to manage payout requests."
+        )
+
+
+def _require_not_member_actor(
+    payout_request: PayoutRequest,
+    actor: User,
+) -> None:
+    if payout_request.member.user_id == actor.pk:
+        raise PermissionDenied(
+            "Members cannot manage their own payout requests."
+        )
+
+
+def _lock_payout_request(
+    payout_request: PayoutRequest,
+) -> PayoutRequest:
+    return (
+        PayoutRequest.objects
+        .select_for_update()
+        .select_related("member")
+        .get(pk=payout_request.pk)
+    )
+
+
+def _lock_wallet(member: MemberProfile) -> Wallet:
+    return Wallet.objects.select_for_update().get(member=member)
+
+
+def _validate_pending_reservation(
+    payout_request: PayoutRequest,
+    wallet: Wallet,
+) -> None:
+    if payout_request.status != PayoutRequest.Status.PENDING:
+        raise ValidationError(
+            "Only pending payout requests can be processed."
+        )
+
+    pending_total = (
+        PayoutRequest.objects
+        .filter(
+            member=payout_request.member,
+            status=PayoutRequest.Status.PENDING,
+        )
+        .aggregate(total=Sum("amount"))["total"]
+        or Decimal("0.00")
+    )
+
+    if wallet.reserved_balance != pending_total:
+        raise ValidationError(
+            "Wallet reserved balance does not match pending payout requests."
+        )
+
+    if wallet.reserved_balance < payout_request.amount:
+        raise ValidationError(
+            "The requested amount is not properly reserved."
+        )
+
+@transaction.atomic
+def validate_payout_request(
+    payout_request: PayoutRequest,
+) -> None:
+
+    payout_request = _lock_payout_request(payout_request)
+    wallet = _lock_wallet(payout_request.member)
+
+    _validate_pending_reservation(
+        payout_request=payout_request,
+        wallet=wallet,
+    )
+
+@transaction.atomic
+def create_payout_request(
+    member: MemberProfile,
+    amount: Decimal,
+    actor: User,
+) -> PayoutRequest:
+
+    if actor.pk != member.user_id:
+        raise PermissionDenied(
+            "You can only create payout requests for yourself."
+        )
+
+    if not isinstance(amount, Decimal) or not amount.is_finite():
+        raise ValidationError("Invalid payout amount.")
+
+    if amount <= 0:
+        raise ValidationError(
+            "Payout amount must be greater than zero."
+        )
+
+    member = (
+        MemberProfile.objects
+        .select_for_update()
+        .get(pk=member.pk)
+    )
+
+    if not member.iban:
+        raise ValidationError(
+            "You must register an IBAN before requesting a payout."
+        )
+
+    iban = "".join(member.iban.split()).upper()
+
+    config = MLMSystemConfig.objects.filter(
+        is_active=True
+    ).first()
+
+    if config is None:
+        raise ValidationError(
+            "No active MLM configuration was found."
+        )
+
+    if amount < config.min_payout_amount:
+        raise ValidationError(
+            f"Minimum payout amount is {config.min_payout_amount}."
+        )
+
+    wallet = _lock_wallet(member)
+
+    if not wallet.is_active:
+        raise ValidationError("Your wallet is inactive.")
+
+    available_balance = (
+        wallet.balance - wallet.reserved_balance
+    )
+
+    if amount > available_balance:
+        raise ValidationError(
+            "Insufficient available wallet balance."
+        )
+
+    payout_request = PayoutRequest(
+        member=member,
+        amount=amount,
+        iban=iban,
+    )
+
+    payout_request.full_clean()
+    payout_request.save()
+
+    wallet.reserved_balance += amount
+    wallet.save(update_fields=[
+        "reserved_balance",
+        "updated_at",
+    ])
+
+    return payout_request
+
+@transaction.atomic
+def approve_payout(
+    payout_request: PayoutRequest,
+    actor: User,
+) -> PayoutRequest:
+
+    _require_admin(actor)
+
+    payout_request = _lock_payout_request(payout_request)
+
+    _require_not_member_actor(payout_request, actor)
+
+    wallet = _lock_wallet(payout_request.member)
+
+    _validate_pending_reservation(
+        payout_request=payout_request,
+        wallet=wallet,
+    )
+
+    if not wallet.is_active:
+        raise ValidationError("Wallet is inactive.")
+
+    # Release this request's reservation.
+    wallet.reserved_balance -= payout_request.amount
+    wallet.save(update_fields=[
+        "reserved_balance",
+        "updated_at",
+    ])
+
+    # Perform the actual wallet deduction.
+    debit_wallet(
+        wallet=wallet,
+        amount=payout_request.amount,
+        source_type=LedgerEntry.SourceType.PAYOUT,
+        source_id=payout_request.pk,
+        description=f"Payout request #{payout_request.pk} approved.",
+        actor=actor,
+    )
+
+    payout_request.status = PayoutRequest.Status.APPROVED
+    payout_request.reviewed_by = actor
+    payout_request.reviewed_at = timezone.now()
+
+    payout_request.save(update_fields=[
+        "status",
+        "reviewed_by",
+        "reviewed_at",
+        "updated_at",
+    ])
+
+    return payout_request
+
+@transaction.atomic
+def reject_payout(
+    payout_request: PayoutRequest,
+    actor: User,
+    reason: str,
+) -> PayoutRequest:
+
+    _require_admin(actor)
+
+    reason = reason.strip()
+
+    if not reason:
+        raise ValidationError(
+            "A rejection reason is required."
+        )
+
+    payout_request = _lock_payout_request(payout_request)
+
+    _require_not_member_actor(payout_request, actor)
+
+    wallet = _lock_wallet(payout_request.member)
+
+    _validate_pending_reservation(
+        payout_request=payout_request,
+        wallet=wallet,
+    )
+
+    wallet.reserved_balance -= payout_request.amount
+    wallet.save(update_fields=[
+        "reserved_balance",
+        "updated_at",
+    ])
+
+    payout_request.status = PayoutRequest.Status.REJECTED
+    payout_request.rejection_reason = reason
+    payout_request.reviewed_by = actor
+    payout_request.reviewed_at = timezone.now()
+
+    payout_request.save(update_fields=[
+        "status",
+        "rejection_reason",
+        "reviewed_by",
+        "reviewed_at",
+        "updated_at",
+    ])
+
+    return payout_request
+
+@transaction.atomic
+def mark_payout_as_paid(
+    payout_request: PayoutRequest,
+    actor: User,
+    external_reference: str,
+    paid_at=None,
+) -> PayoutRequest:
+
+    _require_admin(actor)
+
+    if not external_reference or not external_reference.strip():
+        raise ValidationError(
+            "Payment tracking code is required."
+        )
+
+    payout_request = _lock_payout_request(payout_request)
+
+    _require_not_member_actor(payout_request, actor)
+
+    if payout_request.status != PayoutRequest.Status.APPROVED:
+        raise ValidationError(
+            "Only approved payout requests can be marked as paid."
+        )
+
+    paid_at = paid_at or timezone.now()
+
+    payout_request.status = PayoutRequest.Status.PAID
+    payout_request.payment_tracking_code = external_reference.strip()
+    payout_request.paid_at = paid_at
+
+    payout_request.save(update_fields=[
+        "status",
+        "payment_tracking_code",
+        "paid_at",
+        "updated_at",
+    ])
+
+    return payout_request
+
+@transaction.atomic
+def mark_payout_as_failed(
+    payout_request: PayoutRequest,
+    actor: User,
+    reason: str,
+) -> PayoutRequest:
+
+    _require_admin(actor)
+
+    reason = reason.strip()
+
+    if not reason:
+        raise ValidationError(
+            "A failure reason is required."
+        )
+
+    payout_request = _lock_payout_request(payout_request)
+
+    _require_not_member_actor(payout_request, actor)
+
+    if payout_request.status != PayoutRequest.Status.APPROVED:
+        raise ValidationError(
+            "Only approved payout requests can be marked as failed."
+        )
+
+    wallet = _lock_wallet(payout_request.member)
+
+    credit_wallet(
+        wallet=wallet,
+        amount=payout_request.amount,
+        source_type=LedgerEntry.SourceType.PAYOUT_REFUND,
+        source_id=payout_request.pk,
+        description=f"Payout request #{payout_request.pk} failed: {reason}",
+        actor=actor,
+    )
+
+    payout_request.status = PayoutRequest.Status.FAILED
+    payout_request.failed_reason = reason
+    payout_request.failed_by = actor
+    payout_request.failed_at = timezone.now()
+
+    payout_request.save(update_fields=[
+        "status",
+        "failed_reason",
+        "failed_by",
+        "failed_at",
+        "updated_at",
+    ])
+
+    return payout_request
+#endregion
