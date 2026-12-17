@@ -1,7 +1,7 @@
 
 
 from django.core.exceptions import ValidationError as DjangoValidationError
-from rest_framework.generics import RetrieveAPIView
+from rest_framework.generics import RetrieveAPIView, RetrieveUpdateAPIView
 
 from rest_framework.views import APIView
 from rest_framework.response import Response
@@ -16,7 +16,7 @@ User = get_user_model()
 
 from .serializers import (
     MemberRegistrationSerializer,
-    MemberRegistrationResponseSerializer, CurrentUserSerializer,
+    MemberRegistrationResponseSerializer, CurrentUserSerializer, CurrentUserUpdateSerializer, ChangePasswordSerializer,
 )
 
 from .services import create_member
@@ -70,10 +70,7 @@ class MemberRegistrationView(APIView):
             status=status.HTTP_201_CREATED,
         )
 
-
-
-class CurrentUserView(RetrieveAPIView):
-    serializer_class = CurrentUserSerializer
+class CurrentUserView(RetrieveUpdateAPIView):
     permission_classes = [IsAuthenticated]
 
     def get_object(self):
@@ -81,3 +78,25 @@ class CurrentUserView(RetrieveAPIView):
             "member_profile"
         ).get(pk=self.request.user.pk)
 
+    def get_serializer_class(self):
+        if self.request.method in ["PUT", "PATCH"]:
+            return CurrentUserUpdateSerializer
+
+        return CurrentUserSerializer
+
+class ChangePasswordView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = ChangePasswordSerializer(
+            data=request.data,
+            context={"request": request},
+        )
+
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+
+        return Response(
+            {"detail": "Password changed successfully."},
+            status=status.HTTP_200_OK,
+        )

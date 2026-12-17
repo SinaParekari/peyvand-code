@@ -83,6 +83,12 @@ class User(AbstractUser):
         default="",
     )
 
+    city = models.CharField(
+        max_length=100,
+        blank=True,
+        default="",
+    )
+
     USERNAME_FIELD = "phone_number"
     REQUIRED_FIELDS = []
 
