@@ -318,6 +318,12 @@ class CommissionEntry(models.Model):
         default=Status.PENDING,
     )
 
+    idempotency_key = models.CharField(
+        max_length=255,
+        unique=True,
+        editable=False,
+    )
+
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
