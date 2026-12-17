@@ -7,6 +7,11 @@ from phonenumber_field.serializerfields import PhoneNumberField
 
 from .models import MemberProfile
 
+from django.contrib.auth import get_user_model
+
+User = get_user_model()
+
+
 #region Registration Serializers
 class MemberRegistrationSerializer(serializers.Serializer):
 
@@ -116,4 +121,41 @@ class MemberRegistrationResponseSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 #endregion
 
+class CurrentMemberProfileSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = MemberProfile
+        fields = [
+            "id",
+            "referral_code",
+            "approval_status",
+            "membership_status",
+            "tree_depth",
+            "created_at",
+        ]
+        read_only_fields = fields
+
+
+class CurrentUserSerializer(serializers.ModelSerializer):
+    member_profile = serializers.SerializerMethodField()
+
+    class Meta:
+        model = User
+        fields = [
+            "id",
+            "phone_number",
+            "first_name",
+            "last_name",
+            "address",
+            "role",
+            "member_profile",
+        ]
+        read_only_fields = fields
+
+    def get_member_profile(self, obj):
+        try:
+            profile = obj.member_profile
+        except MemberProfile.DoesNotExist:
+            return None
+
+        return CurrentMemberProfileSerializer(profile).data
 

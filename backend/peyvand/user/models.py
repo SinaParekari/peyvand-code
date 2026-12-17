@@ -78,6 +78,11 @@ class User(AbstractUser):
         default=Role.MEMBER,
     )
 
+    address = models.TextField(
+        blank=True,
+        default="",
+    )
+
     USERNAME_FIELD = "phone_number"
     REQUIRED_FIELDS = []
 

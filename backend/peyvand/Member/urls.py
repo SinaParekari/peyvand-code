@@ -1,6 +1,6 @@
 from django.urls import path
 
-from .views import MemberRegistrationView
+from .views import MemberRegistrationView, CurrentUserView
 
 app_name = "member"
 
@@ -10,4 +10,6 @@ urlpatterns = [
         MemberRegistrationView.as_view(),
         name="member-registration",
     ),
+    path("auth/me/", CurrentUserView.as_view(), name="current-user"),
+
 ]

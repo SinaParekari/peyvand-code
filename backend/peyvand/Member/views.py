@@ -1,17 +1,22 @@
 
 
 from django.core.exceptions import ValidationError as DjangoValidationError
+from rest_framework.generics import RetrieveAPIView
 
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.exceptions import ValidationError
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from django.contrib.auth import get_user_model
+
+User = get_user_model()
+
 from .serializers import (
     MemberRegistrationSerializer,
-    MemberRegistrationResponseSerializer,
+    MemberRegistrationResponseSerializer, CurrentUserSerializer,
 )
 
 from .services import create_member
@@ -64,4 +69,15 @@ class MemberRegistrationView(APIView):
             },
             status=status.HTTP_201_CREATED,
         )
+
+
+
+class CurrentUserView(RetrieveAPIView):
+    serializer_class = CurrentUserSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_object(self):
+        return User.objects.select_related(
+            "member_profile"
+        ).get(pk=self.request.user.pk)
 
