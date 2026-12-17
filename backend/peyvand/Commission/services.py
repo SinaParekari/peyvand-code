@@ -9,6 +9,11 @@ from Commission.models import MonthlyCommissionCycle, CommissionEntry
 from Member.models import MemberProfile
 from Order.models import Order
 
+from django.contrib.auth import get_user_model
+
+User = get_user_model()
+
+
 
 def generate_commission_idempotency_key(
     member: MemberProfile,
@@ -267,11 +272,6 @@ def create_commission_entry(
 
         raise
 
-    from datetime import date
-
-    from django.core.exceptions import ValidationError
-    from django.db.models import QuerySet
-
 def get_member_commissions(
         member: MemberProfile,
         cycle: MonthlyCommissionCycle | None = None,
@@ -447,3 +447,96 @@ def calculate_member_total_commission(
     )["total"]
 
     return total or Decimal("0.00")
+
+from django.core.exceptions import ValidationError
+from django.db import transaction
+
+from Commission.models import CommissionEntry, MonthlyCommissionCycle
+from Order.models import Order
+
+
+@transaction.atomic
+def approve_order_commissions(order: Order) -> int:
+    if not isinstance(order, Order) or order.pk is None:
+        raise ValidationError("A valid order is required.")
+
+    if order.status != Order.Status.DELIVERED:
+        raise ValidationError(
+            "Order must be DELIVERED before approving its commissions."
+        )
+
+    if order.commission_cycle_id is None:
+        return 0
+
+    # Lock the commission cycle
+    cycle = MonthlyCommissionCycle.objects.select_for_update().get(
+        pk=order.commission_cycle_id
+    )
+
+    # Only approve commissions in Processing
+    if cycle.status != MonthlyCommissionCycle.Status.PROCESSING:
+        raise ValidationError(
+            "Commissions can only be approved during cycle processing."
+        )
+
+    # Lock eligible commission entries
+    commissions = list(
+        CommissionEntry.objects.select_for_update().filter(
+            source_order=order,
+            cycle=cycle,
+            commission_type=CommissionEntry.CommissionType.UNILEVEL,
+            status=CommissionEntry.Status.PENDING,
+        )
+    )
+
+    if not commissions:
+        return 0
+
+    return CommissionEntry.objects.filter(
+        pk__in=[commission.pk for commission in commissions]
+    ).update(
+        status=CommissionEntry.Status.APPROVED
+    )
+
+
+
+@transaction.atomic
+def cancel_commission_entry(
+    commission: CommissionEntry,
+    reason: str,
+    actor: User | None = None,
+) -> CommissionEntry:
+
+    if not isinstance(commission, CommissionEntry) or commission.pk is None:
+        raise ValidationError("A valid commission entry is required.")
+
+    reason = reason.strip() if isinstance(reason, str) else ""
+
+    if not reason:
+        raise ValidationError("Cancellation reason is required.")
+
+    commission = CommissionEntry.objects.select_for_update().get(
+        pk=commission.pk
+    )
+
+    if commission.status == CommissionEntry.Status.CANCELLED:
+        return commission
+
+    if commission.status == CommissionEntry.Status.PAID:
+        raise ValidationError(
+            "Paid commissions cannot be cancelled."
+        )
+
+    if commission.status not in {
+        CommissionEntry.Status.PENDING,
+        CommissionEntry.Status.APPROVED,
+    }:
+        raise ValidationError(
+            "This commission cannot be cancelled."
+        )
+
+    commission.status = CommissionEntry.Status.CANCELLED
+
+    commission.save(update_fields=["status"])
+
+    return commission
