@@ -207,10 +207,9 @@ export const authService = {
     const code = String(rawCode || '').trim().toUpperCase();
     if (!code) {
       return {
-        ok: false,
-        code: 'REFERRAL_MISSING',
-        message:
-          'کد معرف در آدرس صفحه یافت نشد. برای ثبت‌نام در پیوند باید از لینک دعوت اختصاصی معرف خود استفاده کنید.',
+        ok: true,
+        empty: true,
+        referrer: null,
       };
     }
 
@@ -221,31 +220,36 @@ export const authService = {
         code: 'REFERRAL_INVALID',
         referralCode: code,
         message:
-          'کد معرف موجود در لینک دعوت معتبر نیست یا غیرفعال شده است. لطفاً لینک دعوت صحیح را از معرف خود دریافت کنید.',
+          'کد معرف واردشده معتبر نیست یا غیرفعال شده است. می‌توانید کد صحیح را وارد کنید یا بدون کد معرف ثبت‌نام نمایید.',
       };
     }
 
     return {
       ok: true,
+      empty: false,
       referrer,
     };
   },
 
   async registerMember(
-    { firstName, lastName, phone, password, referralCode },
+    { firstName, lastName, phone, password, referralCode = '' },
     { skipDelay = false } = {}
   ) {
     if (!skipDelay) await delay();
 
     const cleanedCode = String(referralCode || '').trim().toUpperCase();
-    const referrer = DEMO_REFERRERS[cleanedCode];
+    let referrer = null;
 
-    if (!referrer || referrer.membershipStatus !== MEMBERSHIP_STATUS.ACTIVE) {
-      return {
-        ok: false,
-        code: 'REFERRAL_INVALID',
-        message: 'کد معرف معتبر نیست. امکان ثبت درخواست عضویت بدون لینک دعوت معتبر وجود ندارد.',
-      };
+    if (cleanedCode) {
+      referrer = DEMO_REFERRERS[cleanedCode];
+      if (!referrer || referrer.membershipStatus !== MEMBERSHIP_STATUS.ACTIVE) {
+        return {
+          ok: false,
+          code: 'REFERRAL_INVALID',
+          message:
+            'کد معرف واردشده معتبر نیست. کد معرف را اصلاح کنید یا این فیلد را خالی بگذارید.',
+        };
+      }
     }
 
     const cleanedPhone = normalizeAuthIdentifier(phone);
@@ -278,8 +282,8 @@ export const authService = {
         fullName: `${trimmedFirst} ${trimmedLast}`.trim(),
         phone: cleanedPhone,
         role: USER_ROLES.MEMBER,
-        referralCode: referrer.referralCode,
-        referrerName: referrer.fullName,
+        referralCode: referrer ? referrer.referralCode : '',
+        referrerName: referrer ? referrer.fullName : '',
         approvalStatus: APPROVAL_STATUS.PENDING,
         membershipStatus: MEMBERSHIP_STATUS.INACTIVE,
         submittedAt: new Intl.DateTimeFormat('fa-IR', {

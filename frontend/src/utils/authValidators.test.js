@@ -60,11 +60,11 @@ test('password requirements and reset/change password validators enforce rules a
   assert.ok(sameAsCurrent.newPassword);
 });
 
-test('extractReferralCodeFromSearch and validateMemberRegistrationForm enforce 6-field rules', () => {
+test('extractReferralCodeFromSearch and validateMemberRegistrationForm allow optional referralCode', () => {
   assert.equal(extractReferralCodeFromSearch('?ref=abc12345'), 'ABC12345');
   assert.equal(extractReferralCodeFromSearch('?foo=bar'), '');
 
-  const missingAll = validateMemberRegistrationForm({
+  const missingRequired = validateMemberRegistrationForm({
     firstName: '',
     lastName: '',
     phone: '',
@@ -72,22 +72,22 @@ test('extractReferralCodeFromSearch and validateMemberRegistrationForm enforce 6
     confirmPassword: '',
     referralCode: '',
   });
-  assert.ok(missingAll.firstName);
-  assert.ok(missingAll.lastName);
-  assert.ok(missingAll.phone);
-  assert.ok(missingAll.password);
-  assert.ok(missingAll.confirmPassword);
-  assert.ok(missingAll.referralCode);
+  assert.ok(missingRequired.firstName);
+  assert.ok(missingRequired.lastName);
+  assert.ok(missingRequired.phone);
+  assert.ok(missingRequired.password);
+  assert.ok(missingRequired.confirmPassword);
+  assert.equal(missingRequired.referralCode, undefined);
 
-  const valid = validateMemberRegistrationForm({
+  const validWithoutSponsor = validateMemberRegistrationForm({
     firstName: 'آرمان',
     lastName: 'نوری',
     phone: '09127778899',
     password: 'Password123',
     confirmPassword: 'Password123',
-    referralCode: 'ABC12345',
+    referralCode: '',
   });
-  assert.deepEqual(valid, {});
+  assert.deepEqual(validWithoutSponsor, {});
 });
 
 test('evaluateMemberAccess enforces exact Django ApprovalStatus and MembershipStatus choices', () => {
@@ -189,10 +189,11 @@ test('authService simulates role login and blocks PENDING, REJECTED, INACTIVE, a
   assert.equal(badRes.code, 'INVALID_CREDENTIALS');
 });
 
-test('authService simulates referral validation and member registration into PENDING state', async () => {
-  const missingRef = await authService.validateReferralCode('', { skipDelay: true });
-  assert.equal(missingRef.ok, false);
-  assert.equal(missingRef.code, 'REFERRAL_MISSING');
+test('authService simulates optional referral validation and registration with or without sponsor code', async () => {
+  const emptyRef = await authService.validateReferralCode('', { skipDelay: true });
+  assert.equal(emptyRef.ok, true);
+  assert.equal(emptyRef.empty, true);
+  assert.equal(emptyRef.referrer, null);
 
   const invalidRef = await authService.validateReferralCode('NOPE999', { skipDelay: true });
   assert.equal(invalidRef.ok, false);
@@ -201,6 +202,23 @@ test('authService simulates referral validation and member registration into PEN
   const validRef = await authService.validateReferralCode('abc12345', { skipDelay: true });
   assert.equal(validRef.ok, true);
   assert.equal(validRef.referrer.referralCode, 'ABC12345');
+
+  const regWithoutSponsor = await authService.registerMember(
+    {
+      firstName: 'آرمان',
+      lastName: 'نوری',
+      phone: '09127778899',
+      password: 'Password123',
+      referralCode: '',
+    },
+    { skipDelay: true }
+  );
+  assert.equal(regWithoutSponsor.ok, true);
+  assert.equal(regWithoutSponsor.redirectTo, '/registration/pending');
+  assert.equal(regWithoutSponsor.registration.role, USER_ROLES.MEMBER);
+  assert.equal(regWithoutSponsor.registration.approvalStatus, APPROVAL_STATUS.PENDING);
+  assert.equal(regWithoutSponsor.registration.membershipStatus, MEMBERSHIP_STATUS.INACTIVE);
+  assert.equal(regWithoutSponsor.registration.referralCode, '');
 
   const dupPhone = await authService.registerMember(
     {
@@ -215,7 +233,7 @@ test('authService simulates referral validation and member registration into PEN
   assert.equal(dupPhone.ok, false);
   assert.equal(dupPhone.code, 'PHONE_ALREADY_EXISTS');
 
-  const regOk = await authService.registerMember(
+  const regWithSponsor = await authService.registerMember(
     {
       firstName: 'آرمان',
       lastName: 'نوری',
@@ -225,12 +243,10 @@ test('authService simulates referral validation and member registration into PEN
     },
     { skipDelay: true }
   );
-  assert.equal(regOk.ok, true);
-  assert.equal(regOk.redirectTo, '/registration/pending');
-  assert.equal(regOk.registration.role, USER_ROLES.MEMBER);
-  assert.equal(regOk.registration.approvalStatus, APPROVAL_STATUS.PENDING);
-  assert.equal(regOk.registration.membershipStatus, MEMBERSHIP_STATUS.INACTIVE);
-  assert.equal(regOk.registration.referralCode, 'ABC12345');
+  assert.equal(regWithSponsor.ok, true);
+  assert.equal(regWithSponsor.redirectTo, '/registration/pending');
+  assert.equal(regWithSponsor.registration.referralCode, 'ABC12345');
+  assert.equal(regWithSponsor.registration.referrerName, 'سارا محمدی');
 });
 
 test('authService simulates password recovery, reset, and change password error/success', async () => {

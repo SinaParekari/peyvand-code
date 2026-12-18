@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, KeyRound } from 'lucide-react';
+import { ArrowLeft, KeyRound, UserPlus } from 'lucide-react';
 import AuthLayout from '../../layouts/AuthLayout.jsx';
 import { FormCheckbox, FormInput } from '../../components/forms/FormControls.jsx';
 import {
@@ -149,14 +149,19 @@ export default function LoginPage() {
         ))}
       </div>
       <div className="mt-3 pt-3 border-t border-[#E3E8F0] flex flex-wrap items-center justify-between gap-2 text-xs">
-        <span className="text-[#64748B]">بررسی ثبت‌نام عضو با لینک دعوت:</span>
-        <Link
-          to="/register?ref=ABC12345"
-          className="font-medium text-[#3867E8] hover:text-[#2c55cc] hover:underline font-numeric"
-          dir="ltr"
-        >
-          /register?ref=ABC12345
-        </Link>
+        <span className="text-[#64748B]">تست سریع ثبت‌نام عضو:</span>
+        <div className="flex items-center gap-3 font-numeric" dir="ltr">
+          <Link to="/register" className="font-medium text-[#3867E8] hover:text-[#2c55cc] hover:underline">
+            /register
+          </Link>
+          <span className="text-[#CBD5E1]">·</span>
+          <Link
+            to="/register?ref=ABC12345"
+            className="font-medium text-[#3867E8] hover:text-[#2c55cc] hover:underline"
+          >
+            /register?ref=ABC12345
+          </Link>
+        </div>
       </div>
     </section>
   );
@@ -237,6 +242,22 @@ export default function LoginPage() {
             <span>ورود به سامانه</span>
             <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
           </AuthSubmitButton>
+        </div>
+
+        <div className="pt-5 mt-5 border-t border-[#E3E8F0] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <p className="text-sm font-semibold text-[#182230]">حساب کاربری ندارید؟</p>
+            <p className="text-xs text-[#64748B] mt-0.5">
+              بدون نیاز به کد معرف می‌توانید عضو جدید بسازید.
+            </p>
+          </div>
+          <Link
+            to="/register"
+            className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg border border-[#E3E8F0] bg-[#F5F7FB] hover:bg-white hover:border-[#3867E8] text-xs sm:text-sm font-medium text-[#3867E8] hover:text-[#2c55cc] transition-colors whitespace-nowrap shrink-0"
+          >
+            <UserPlus className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>ایجاد حساب کاربری</span>
+          </Link>
         </div>
       </form>
     </AuthLayout>

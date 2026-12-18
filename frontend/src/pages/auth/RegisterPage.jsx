@@ -40,13 +40,13 @@ export default function RegisterPage() {
   const [submitError, setSubmitError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const [referralCheck, setReferralCheck] = useState({
-    checking: true,
+  const [referralCheck, setReferralCheck] = useState(() => ({
+    checking: Boolean(urlReferralCode),
     valid: false,
     referrer: null,
     code: '',
     message: '',
-  });
+  }));
 
   useEffect(() => {
     let active = true;
@@ -62,6 +62,20 @@ export default function RegisterPage() {
       return next;
     });
     setSubmitError('');
+
+    if (!urlReferralCode) {
+      setReferralCheck({
+        checking: false,
+        valid: false,
+        referrer: null,
+        code: '',
+        message: '',
+      });
+      return () => {
+        active = false;
+      };
+    }
+
     setReferralCheck({
       checking: true,
       valid: false,
@@ -72,7 +86,7 @@ export default function RegisterPage() {
 
     authService.validateReferralCode(urlReferralCode).then((res) => {
       if (!active) return;
-      if (res.ok) {
+      if (res.ok && res.referrer) {
         setReferralCheck({
           checking: false,
           valid: true,
@@ -85,8 +99,8 @@ export default function RegisterPage() {
           checking: false,
           valid: false,
           referrer: null,
-          code: res.code,
-          message: res.message,
+          code: res.code || 'REFERRAL_INVALID',
+          message: res.message || '',
         });
       }
     });
@@ -97,10 +111,21 @@ export default function RegisterPage() {
   }, [urlReferralCode]);
 
   const handleFieldChange = (field) => (e) => {
-    const nextValue = e.target.value;
+    const nextValue =
+      field === 'referralCode' ? e.target.value.toUpperCase() : e.target.value;
     const nextValues = { ...values, [field]: nextValue };
     setValues(nextValues);
     if (submitError) setSubmitError('');
+
+    if (field === 'referralCode' && referralCheck.code === 'REFERRAL_INVALID') {
+      setReferralCheck({
+        checking: false,
+        valid: false,
+        referrer: null,
+        code: '',
+        message: '',
+      });
+    }
 
     setErrors((prev) => {
       const next = { ...prev };
@@ -116,21 +141,30 @@ export default function RegisterPage() {
     });
   };
 
+  const handleClearInvalidReferral = () => {
+    setValues((prev) => ({ ...prev, referralCode: '' }));
+    setReferralCheck({
+      checking: false,
+      valid: false,
+      referrer: null,
+      code: '',
+      message: '',
+    });
+    setSubmitError('');
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setSubmitError('');
 
-    if (!referralCheck.valid) {
-      setSubmitError(
-        referralCheck.message ||
-          'برای ثبت‌نام در پیوند باید از لینک دعوت معتبر دارای کد معرف استفاده کنید.'
-      );
-      return;
-    }
+    const effectiveReferralCode =
+      referralCheck.valid && referralCheck.referrer
+        ? referralCheck.referrer.referralCode
+        : values.referralCode.trim();
 
     const validationErrors = validateMemberRegistrationForm({
       ...values,
-      referralCode: referralCheck.referrer.referralCode,
+      referralCode: effectiveReferralCode,
     });
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors);
@@ -145,11 +179,15 @@ export default function RegisterPage() {
         lastName: values.lastName,
         phone: values.phone,
         password: values.password,
-        referralCode: referralCheck.referrer.referralCode,
+        referralCode: effectiveReferralCode,
       });
 
       if (!result.ok) {
-        setSubmitError(result.message);
+        if (result.code === 'REFERRAL_INVALID') {
+          setErrors((prev) => ({ ...prev, referralCode: result.message }));
+        } else {
+          setSubmitError(result.message);
+        }
         return;
       }
 
@@ -179,91 +217,100 @@ export default function RegisterPage() {
 
   const invitationTestLinks = (
     <section
-      aria-label="لینک‌های دعوت نمونه جهت بررسی فرم ثبت‌نام"
+      aria-label="حالت‌های نمونه ثبت‌نام عضو"
       className="bg-white border border-[#E3E8F0] rounded-xl p-4"
     >
       <div className="flex items-center gap-2 text-xs font-semibold text-[#182230] mb-3">
         <Link2 className="w-3.5 h-3.5 text-[#3867E8] shrink-0" aria-hidden="true" />
-        <span>لینک‌های دعوت آزمایشی (شبیه‌سازی فرانت‌اند)</span>
+        <span>نمونه‌های تست ثبت‌نام (شبیه‌سازی فرانت‌اند)</span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <Link
+          to="/register"
+          className="px-3 py-2 rounded-lg border border-[#E3E8F0] bg-[#F5F7FB]/60 hover:bg-[#F5F7FB] hover:border-[#3867E8]/40 transition-colors"
+        >
+          <div className="text-xs font-medium text-[#182230]">ثبت‌نام آزاد بدون کد معرف</div>
+          <div dir="ltr" className="text-[11px] font-numeric text-[#64748B] mt-0.5 text-end">
+            /register
+          </div>
+        </Link>
         <Link
           to="/register?ref=ABC12345"
           className="px-3 py-2 rounded-lg border border-[#E3E8F0] bg-[#F5F7FB]/60 hover:bg-[#F5F7FB] hover:border-[#3867E8]/40 transition-colors"
         >
-          <div className="text-xs font-medium text-[#182230]">دعوت معتبر (سارا محمدی)</div>
+          <div className="text-xs font-medium text-[#182230]">لینک دعوت معتبر (سارا محمدی)</div>
           <div dir="ltr" className="text-[11px] font-numeric text-[#64748B] mt-0.5 text-end">
             /register?ref=ABC12345
-          </div>
-        </Link>
-        <Link
-          to="/register?ref=INVALID99"
-          className="px-3 py-2 rounded-lg border border-[#E3E8F0] bg-[#F5F7FB]/60 hover:bg-[#F5F7FB] hover:border-[#D9534F]/40 transition-colors"
-        >
-          <div className="text-xs font-medium text-[#182230]">کد معرف نامعتبر</div>
-          <div dir="ltr" className="text-[11px] font-numeric text-[#64748B] mt-0.5 text-end">
-            /register?ref=INVALID99
           </div>
         </Link>
       </div>
     </section>
   );
 
-  const formDisabled = submitting || referralCheck.checking || !referralCheck.valid;
+  const isLockedValidatedReferral = Boolean(referralCheck.valid && referralCheck.referrer);
 
   return (
     <AuthLayout
       variant="split"
       title="ثبت‌نام عضو جدید"
-      description="فرم عضویت رسمی شبکه پیوند از طریق لینک دعوت اختصاصی معرف شما تکمیل می‌شود."
+      description="برای عضویت در شبکه پیوند مشخصات خود را وارد کنید. ثبت‌نام بدون نیاز به کد معرف نیز امکان‌پذیر است."
       footerNote={invitationTestLinks}
     >
-      {/* Referring Member Verification Banner */}
-      <div className="mb-5">
-        {referralCheck.checking ? (
-          <div className="rounded-lg bg-[#F5F7FB] border border-[#E3E8F0] px-3.5 py-3 flex items-center gap-2.5 text-xs text-[#64748B]">
-            <Loader2 className="w-4 h-4 animate-spin text-[#3867E8] shrink-0" aria-hidden="true" />
-            <span>در حال بررسی اعتبار کد معرف موجود در لینک دعوت...</span>
-          </div>
-        ) : referralCheck.valid && referralCheck.referrer ? (
-          <div
-            role="status"
-            className="rounded-lg bg-[#F5F7FB] border border-[#E3E8F0] px-3.5 py-3 flex items-center justify-between gap-3"
-          >
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-9 h-9 rounded-lg bg-[#159B76]/10 border border-[#159B76]/20 flex items-center justify-center text-[#159B76] shrink-0">
-                <UserCheck className="w-4 h-4" aria-hidden="true" />
+      {/* Referring Member Verification Banner (shown only when ?ref= is provided) */}
+      {(referralCheck.checking || isLockedValidatedReferral || referralCheck.code === 'REFERRAL_INVALID') && (
+        <div className="mb-5">
+          {referralCheck.checking ? (
+            <div className="rounded-lg bg-[#F5F7FB] border border-[#E3E8F0] px-3.5 py-3 flex items-center gap-2.5 text-xs text-[#64748B]">
+              <Loader2 className="w-4 h-4 animate-spin text-[#3867E8] shrink-0" aria-hidden="true" />
+              <span>در حال بررسی اعتبار کد معرف موجود در لینک دعوت...</span>
+            </div>
+          ) : isLockedValidatedReferral ? (
+            <div
+              role="status"
+              className="rounded-lg bg-[#F5F7FB] border border-[#E3E8F0] px-3.5 py-3 flex items-center justify-between gap-3"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-lg bg-[#159B76]/10 border border-[#159B76]/20 flex items-center justify-center text-[#159B76] shrink-0">
+                  <UserCheck className="w-4 h-4" aria-hidden="true" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs text-[#64748B]">دعوت‌شده توسط معرف رسمی پیوند</p>
+                  <p className="text-sm font-semibold text-[#182230] truncate mt-0.5">
+                    {referralCheck.referrer.fullName}
+                    {referralCheck.referrer.city ? (
+                      <span className="font-normal text-xs text-[#64748B]">
+                        {' '}
+                        · {referralCheck.referrer.city}
+                      </span>
+                    ) : null}
+                  </p>
+                </div>
               </div>
-              <div className="min-w-0">
-                <p className="text-xs text-[#64748B]">دعوت‌شده توسط معرف رسمی پیوند</p>
-                <p className="text-sm font-semibold text-[#182230] truncate mt-0.5">
-                  {referralCheck.referrer.fullName}
-                  {referralCheck.referrer.city ? (
-                    <span className="font-normal text-xs text-[#64748B]">
-                      {' '}
-                      · {referralCheck.referrer.city}
-                    </span>
-                  ) : null}
-                </p>
+              <div className="flex items-center gap-1.5 text-xs font-medium text-[#159B76] shrink-0">
+                <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>معتبر</span>
               </div>
             </div>
-            <div className="flex items-center gap-1.5 text-xs font-medium text-[#159B76] shrink-0">
-              <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>معتبر</span>
+          ) : (
+            <div className="space-y-2">
+              <AuthAlert
+                variant="warning"
+                title="کد معرف موجود در لینک معتبر نیست"
+                message={referralCheck.message}
+              />
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={handleClearInvalidReferral}
+                  className="text-xs font-medium text-[#3867E8] hover:text-[#2c55cc] hover:underline"
+                >
+                  حذف کد نامعتبر و ادامه ثبت‌نام بدون کد معرف
+                </button>
+              </div>
             </div>
-          </div>
-        ) : (
-          <AuthAlert
-            variant={referralCheck.code === 'REFERRAL_MISSING' ? 'warning' : 'error'}
-            title={
-              referralCheck.code === 'REFERRAL_MISSING'
-                ? 'لینک دعوت معتبر الزامی است'
-                : 'کد معرف معتبر نیست'
-            }
-            message={referralCheck.message}
-          />
-        )}
-      </div>
+          )}
+        </div>
+      )}
 
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         {submitError && <AuthAlert variant="error" title="خطا در ثبت درخواست" message={submitError} />}
@@ -280,7 +327,7 @@ export default function RegisterPage() {
             value={values.firstName}
             onChange={handleFieldChange('firstName')}
             error={errors.firstName}
-            disabled={formDisabled}
+            disabled={submitting}
           />
           <FormInput
             id="register-last-name"
@@ -292,7 +339,7 @@ export default function RegisterPage() {
             value={values.lastName}
             onChange={handleFieldChange('lastName')}
             error={errors.lastName}
-            disabled={formDisabled}
+            disabled={submitting}
           />
         </div>
 
@@ -309,7 +356,7 @@ export default function RegisterPage() {
           value={values.phone}
           onChange={handleFieldChange('phone')}
           error={errors.phone}
-          disabled={formDisabled}
+          disabled={submitting}
         />
 
         {/* 4. Password */}
@@ -323,7 +370,7 @@ export default function RegisterPage() {
           value={values.password}
           onChange={handleFieldChange('password')}
           error={errors.password}
-          disabled={formDisabled}
+          disabled={submitting}
         />
 
         <PasswordRequirementsList password={values.password} />
@@ -339,55 +386,56 @@ export default function RegisterPage() {
           value={values.confirmPassword}
           onChange={handleFieldChange('confirmPassword')}
           error={errors.confirmPassword}
-          disabled={formDisabled}
+          disabled={submitting}
         />
 
-        {/* 6. Referral Code (extracted from URL, locked when validated) */}
-        <div>
-          <label
-            htmlFor="register-referral-code"
-            className="block text-sm font-medium text-[#182230] mb-1.5"
-          >
-            کد معرف
-            <span className="text-[#D9534F] ms-1">*</span>
-          </label>
-          <div className="relative" dir="ltr">
-            <input
-              id="register-referral-code"
-              name="referral_code"
-              type="text"
-              readOnly
-              aria-readonly="true"
-              value={values.referralCode || ''}
-              placeholder="از لینک دعوت استخراج می‌شود"
-              className="w-full h-10 ps-3.5 pe-10 rounded-lg bg-[#F5F7FB] border border-[#E3E8F0] text-sm font-numeric font-medium text-[#182230] placeholder:text-[#94A3B8] cursor-not-allowed focus:outline-none"
-            />
-            <span
-              className="absolute inset-y-0 end-0 px-3 flex items-center text-[#64748B]"
-              title="کد معرف قفل شده است"
+        {/* 6. Referral Code (optional; auto-filled & locked only when validated from URL) */}
+        {isLockedValidatedReferral ? (
+          <div>
+            <label
+              htmlFor="register-referral-code"
+              className="block text-sm font-medium text-[#182230] mb-1.5"
             >
-              <Lock className="w-4 h-4" aria-hidden="true" />
-            </span>
-          </div>
-          {errors.referralCode ? (
-            <p role="alert" className="mt-1 text-xs text-[#D9534F]">
-              {errors.referralCode}
-            </p>
-          ) : (
+              کد معرف
+            </label>
+            <div className="relative" dir="ltr">
+              <input
+                id="register-referral-code"
+                name="referral_code"
+                type="text"
+                readOnly
+                aria-readonly="true"
+                value={values.referralCode || ''}
+                className="w-full h-10 ps-3.5 pe-10 rounded-lg bg-[#F5F7FB] border border-[#E3E8F0] text-sm font-numeric font-medium text-[#182230] cursor-not-allowed focus:outline-none"
+              />
+              <span
+                className="absolute inset-y-0 end-0 px-3 flex items-center text-[#64748B]"
+                title="کد معرف قفل شده است"
+              >
+                <Lock className="w-4 h-4" aria-hidden="true" />
+              </span>
+            </div>
             <p className="mt-1 text-xs text-[#64748B]">
-              {referralCheck.valid
-                ? 'این کد به‌صورت خودکار از لینک دعوت معتبر استخراج شده و قابل ویرایش نیست.'
-                : 'کد معرف تنها از طریق لینک دعوت رسمی پیوند دریافت می‌شود.'}
+              این کد از لینک دعوت معتبر استخراج شده و قابل تغییر نیست.
             </p>
-          )}
-        </div>
+          </div>
+        ) : (
+          <FormInput
+            id="register-referral-code"
+            name="referral_code"
+            label="کد معرف (اختیاری)"
+            dir="ltr"
+            placeholder="ABC12345"
+            hint="در صورت نداشتن کد معرف، نیازی به وارد کردن آن نیست و می‌توانید این بخش را خالی بگذارید."
+            value={values.referralCode}
+            onChange={handleFieldChange('referralCode')}
+            error={errors.referralCode}
+            disabled={submitting}
+          />
+        )}
 
         <div className="pt-2">
-          <AuthSubmitButton
-            loading={submitting}
-            loadingLabel="در حال ثبت درخواست عضویت..."
-            disabled={formDisabled}
-          >
+          <AuthSubmitButton loading={submitting} loadingLabel="در حال ثبت درخواست عضویت...">
             <span>ثبت درخواست عضویت</span>
             <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
           </AuthSubmitButton>
@@ -396,11 +444,11 @@ export default function RegisterPage() {
           </p>
         </div>
 
-        <div className="pt-3 border-t border-[#E3E8F0] text-center text-sm text-[#64748B]">
-          <span>قبلاً عضو شده‌اید؟ </span>
+        <div className="pt-4 border-t border-[#E3E8F0] flex flex-wrap items-center justify-center gap-1.5 text-sm text-[#64748B]">
+          <span>قبلاً حساب کاربری ساخته‌اید؟</span>
           <Link
             to="/login"
-            className="font-medium text-[#3867E8] hover:text-[#2c55cc] hover:underline"
+            className="font-semibold text-[#3867E8] hover:text-[#2c55cc] hover:underline whitespace-nowrap"
           >
             ورود به سامانه
           </Link>

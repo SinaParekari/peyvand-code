@@ -232,8 +232,8 @@ export function evaluateMemberAccess({
 }
 
 /**
- * Validates ONLY the 6 fields aligned with Django User + MemberProfile registration:
- * firstName, lastName, phone, password, confirmPassword, referralCode.
+ * Validates the registration fields aligned with Django User + MemberProfile:
+ * firstName, lastName, phone, password, confirmPassword, and optional referralCode.
  */
 export function validateMemberRegistrationForm(values) {
   const errors = {};
@@ -242,7 +242,6 @@ export function validateMemberRegistrationForm(values) {
   const phone = normalizeAuthIdentifier(values.phone);
   const password = String(values.password || '');
   const confirmPassword = String(values.confirmPassword || '');
-  const referralCode = String(values.referralCode || '').trim().toUpperCase();
 
   if (!firstName) {
     errors.firstName = 'نام خود را وارد کنید.';
@@ -272,10 +271,6 @@ export function validateMemberRegistrationForm(values) {
     errors.confirmPassword = 'تکرار رمز عبور را وارد کنید.';
   } else if (password !== confirmPassword) {
     errors.confirmPassword = 'تکرار رمز عبور با رمز عبور مطابقت ندارد.';
-  }
-
-  if (!referralCode) {
-    errors.referralCode = 'ثبت‌نام فقط از طریق لینک دعوت معتبر دارای کد معرف امکان‌پذیر است.';
   }
 
   return errors;
