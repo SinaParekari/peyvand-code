@@ -1,21 +1,30 @@
 import React, { useEffect, useState } from 'react';
+import { Loader2 } from 'lucide-react';
 import { Modal } from '../common/Modal.jsx';
+import { AuthAlert } from '../auth/AuthFormElements.jsx';
 import { FormInput, FormTextarea } from '../forms/FormControls.jsx';
 import { validateCustomerForm } from '../../utils/validators.js';
 
 const EMPTY_FORM = {
   fullName: '',
   phone: '',
-  altPhone: '',
+  city: '',
+  postalCode: '',
   email: '',
-  city: 'تهران',
   address: '',
-  notes: '',
+  note: '',
 };
 
-export default function CustomerFormModal({ open, onClose, initialCustomer = null, onSubmit }) {
+export default function CustomerFormModal({
+  open,
+  onClose,
+  initialCustomer = null,
+  onSubmit,
+}) {
   const [values, setValues] = useState(EMPTY_FORM);
   const [errors, setErrors] = useState({});
+  const [submitError, setSubmitError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (open) {
@@ -23,16 +32,18 @@ export default function CustomerFormModal({ open, onClose, initialCustomer = nul
         setValues({
           fullName: initialCustomer.fullName || '',
           phone: initialCustomer.phone || '',
-          altPhone: initialCustomer.altPhone || '',
-          email: initialCustomer.email || '',
           city: initialCustomer.city || '',
+          postalCode: initialCustomer.postalCode || '',
+          email: initialCustomer.email || '',
           address: initialCustomer.address || '',
-          notes: initialCustomer.notes || '',
+          note: initialCustomer.note ?? initialCustomer.notes ?? '',
         });
       } else {
         setValues(EMPTY_FORM);
       }
       setErrors({});
+      setSubmitError('');
+      setSubmitting(false);
     }
   }, [open, initialCustomer]);
 
@@ -42,16 +53,35 @@ export default function CustomerFormModal({ open, onClose, initialCustomer = nul
     if (errors[field]) {
       setErrors((prev) => ({ ...prev, [field]: undefined }));
     }
+    if (submitError) {
+      setSubmitError('');
+    }
   };
 
-  const handleSave = (e) => {
+  const handleSave = async (e) => {
     e.preventDefault();
+    setSubmitError('');
+
     const validationErrors = validateCustomerForm(values);
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors);
       return;
     }
-    onSubmit(values);
+
+    setSubmitting(true);
+    try {
+      const result = await onSubmit(values);
+      if (result && result.ok === false) {
+        if (result.fieldErrors && Object.keys(result.fieldErrors).length > 0) {
+          setErrors(result.fieldErrors);
+        }
+        if (result.message) {
+          setSubmitError(result.message);
+        }
+      }
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const isEdit = Boolean(initialCustomer);
@@ -59,7 +89,7 @@ export default function CustomerFormModal({ open, onClose, initialCustomer = nul
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={submitting ? () => {} : onClose}
       title={isEdit ? 'ویرایش اطلاعات مشتری' : 'افزودن مشتری جدید'}
       subtitle="مشتریان حساب کاربری مستقل ندارند و صرفاً در فهرست مشتریان شما مدیریت می‌شوند."
       footer={
@@ -67,21 +97,38 @@ export default function CustomerFormModal({ open, onClose, initialCustomer = nul
           <button
             type="button"
             onClick={onClose}
-            className="h-10 px-4 rounded-lg bg-white border border-[#E3E8F0] text-[#152238] hover:bg-[#F5F7FB] text-sm font-medium transition-colors"
+            disabled={submitting}
+            className="h-10 px-4 rounded-lg bg-white border border-[#E3E8F0] text-[#152238] hover:bg-[#F5F7FB] disabled:opacity-60 text-sm font-medium transition-colors"
           >
             انصراف
           </button>
           <button
             type="submit"
             form="customer-form"
-            className="h-10 px-5 rounded-lg bg-[#3867E8] hover:bg-[#2c55cc] text-white text-sm font-medium transition-colors"
+            disabled={submitting}
+            className="h-10 px-5 rounded-lg bg-[#3867E8] hover:bg-[#2c55cc] disabled:opacity-60 text-white text-sm font-medium inline-flex items-center gap-2 transition-colors"
           >
-            {isEdit ? 'ذخیره تغییرات' : 'ثبت مشتری'}
+            {submitting && <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />}
+            <span>
+              {submitting
+                ? 'در حال ذخیره...'
+                : isEdit
+                  ? 'ذخیره تغییرات'
+                  : 'ثبت مشتری'}
+            </span>
           </button>
         </>
       }
     >
       <form id="customer-form" onSubmit={handleSave} className="space-y-4" noValidate>
+        {submitError && (
+          <AuthAlert
+            variant="error"
+            title={isEdit ? 'خطا در ویرایش مشتری' : 'خطا در ثبت مشتری'}
+            message={submitError}
+          />
+        )}
+
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <FormInput
             id="customer-fullName"
@@ -90,6 +137,7 @@ export default function CustomerFormModal({ open, onClose, initialCustomer = nul
             value={values.fullName}
             onChange={handleChange('fullName')}
             error={errors.fullName}
+            disabled={submitting}
             placeholder="مثال: سمانه ناصری"
           />
           <FormInput
@@ -97,9 +145,11 @@ export default function CustomerFormModal({ open, onClose, initialCustomer = nul
             label="شماره موبایل"
             required
             dir="ltr"
+            inputMode="tel"
             value={values.phone}
             onChange={handleChange('phone')}
             error={errors.phone}
+            disabled={submitting}
             placeholder="09123456789"
           />
         </div>
@@ -107,18 +157,26 @@ export default function CustomerFormModal({ open, onClose, initialCustomer = nul
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <FormInput
             id="customer-city"
-            label="شهر"
+            label="شهر (اختیاری)"
             value={values.city}
             onChange={handleChange('city')}
+            error={errors.city}
+            disabled={submitting}
             placeholder="مثال: تهران"
           />
           <FormInput
-            id="customer-altPhone"
-            label="تلفن ثابت / تماس دوم (اختیاری)"
+            id="customer-postalCode"
+            label="کد پستی"
+            required
             dir="ltr"
-            value={values.altPhone}
-            onChange={handleChange('altPhone')}
-            placeholder="02188001122"
+            inputMode="numeric"
+            maxLength={10}
+            value={values.postalCode}
+            onChange={handleChange('postalCode')}
+            error={errors.postalCode}
+            disabled={submitting}
+            placeholder="1234567890"
+            hint="دقیقاً ۱۰ رقم بدون خط تیره"
           />
         </div>
 
@@ -130,6 +188,7 @@ export default function CustomerFormModal({ open, onClose, initialCustomer = nul
           value={values.email}
           onChange={handleChange('email')}
           error={errors.email}
+          disabled={submitting}
           placeholder="customer@example.ir"
         />
 
@@ -141,15 +200,18 @@ export default function CustomerFormModal({ open, onClose, initialCustomer = nul
           value={values.address}
           onChange={handleChange('address')}
           error={errors.address}
+          disabled={submitting}
           placeholder="استان، شهر، خیابان، کوچه، پلاک، واحد"
         />
 
         <FormTextarea
-          id="customer-notes"
+          id="customer-note"
           label="یادداشت تکمیلی (اختیاری)"
           rows={2}
-          value={values.notes}
-          onChange={handleChange('notes')}
+          value={values.note}
+          onChange={handleChange('note')}
+          error={errors.note}
+          disabled={submitting}
           placeholder="ساعت ترجیحی تحویل یا توضیحات تماس"
         />
       </form>

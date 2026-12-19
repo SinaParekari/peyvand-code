@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { INITIAL_MEMBER_PROFILE, INITIAL_NOTIFICATIONS } from '../data/mock/memberData.js';
-import { INITIAL_CUSTOMERS, INITIAL_ORDERS } from '../data/mock/customersOrdersData.js';
+import { INITIAL_ORDERS } from '../data/mock/customersOrdersData.js';
 import {
   INITIAL_PAYOUT_REQUESTS,
   INITIAL_TOP_UP_REQUESTS,
@@ -8,11 +8,11 @@ import {
   INITIAL_WALLET_TRANSACTIONS,
 } from '../data/mock/financeNetworkData.js';
 import {
-  customerService,
   orderService,
   payoutService,
   walletService,
 } from '../services/memberServices.js';
+import { customerApiService } from '../services/customerApiService.js';
 import { authService } from '../services/authService.js';
 import { setAuthFailureHandler } from '../services/apiClient.js';
 import { USER_ROLES, evaluateMemberAccess } from '../utils/authValidators.js';
@@ -60,7 +60,9 @@ function mergeUserIntoProfile(prevProfile, user) {
 export function MemberAppProvider({ children }) {
   const [profile, setProfile] = useState(INITIAL_MEMBER_PROFILE);
   const [notifications, setNotifications] = useState(INITIAL_NOTIFICATIONS);
-  const [customers, setCustomers] = useState(INITIAL_CUSTOMERS);
+  const [customers, setCustomers] = useState([]);
+  const [customersLoading, setCustomersLoading] = useState(false);
+  const [customersError, setCustomersError] = useState('');
   const [orders, setOrders] = useState(INITIAL_ORDERS);
   const [wallet] = useState(INITIAL_WALLET);
   const [transactions] = useState(INITIAL_WALLET_TRANSACTIONS);
@@ -83,6 +85,30 @@ export function MemberAppProvider({ children }) {
     setAuthUser(null);
     setLoggedOut(true);
     setProfile(INITIAL_MEMBER_PROFILE);
+    setCustomers([]);
+    setCustomersError('');
+  }, []);
+
+  const fetchCustomers = useCallback(async ({ search = '', limit = 100, offset = 0 } = {}) => {
+    if (!authService.hasStoredSession()) {
+      setCustomers([]);
+      return { ok: false, results: [], count: 0 };
+    }
+    setCustomersLoading(true);
+    setCustomersError('');
+    try {
+      const result = await customerApiService.listCustomers({ search, limit, offset });
+      if (result.ok) {
+        if (!search && offset === 0) {
+          setCustomers(result.results);
+        }
+      } else {
+        setCustomersError(result.message || 'خطا در دریافت فهرست مشتریان.');
+      }
+      return result;
+    } finally {
+      setCustomersLoading(false);
+    }
   }, []);
 
   const refreshCurrentUser = useCallback(async () => {
@@ -124,6 +150,8 @@ export function MemberAppProvider({ children }) {
       setAuthUser(null);
       setLoggedOut(true);
       setProfile(INITIAL_MEMBER_PROFILE);
+      setCustomers([]);
+      setCustomersError('');
     });
     return () => setAuthFailureHandler(null);
   }, []);
@@ -136,33 +164,39 @@ export function MemberAppProvider({ children }) {
     }
   }, [refreshCurrentUser]);
 
-  const addCustomer = useCallback((payload) => {
-    let created = null;
-    setCustomers((prev) => {
-      created = customerService.createCustomerRecord(payload, prev.length);
-      return [created, ...prev];
-    });
-    return created;
-  }, []);
+  useEffect(() => {
+    if (authUser?.role === USER_ROLES.MEMBER && authUser?.member_profile) {
+      const access = evaluateMemberAccess({
+        approvalStatus: authUser.member_profile.approval_status,
+        membershipStatus: authUser.member_profile.membership_status,
+      });
+      if (access.allowed) {
+        fetchCustomers({ limit: 100, offset: 0 });
+      }
+    }
+  }, [authUser, fetchCustomers]);
 
-  const updateCustomer = useCallback((customerId, payload) => {
-    setCustomers((prev) =>
-      prev.map((c) =>
-        c.id === customerId
-          ? {
-              ...c,
-              fullName: payload.fullName.trim(),
-              phone: payload.phone.replace(/\s+/g, ''),
-              altPhone: (payload.altPhone || '').trim(),
-              email: (payload.email || '').trim(),
-              city: (payload.city || c.city).trim(),
-              address: payload.address.trim(),
-              notes: (payload.notes || '').trim(),
-            }
-          : c
-      )
-    );
-  }, []);
+  const addCustomer = useCallback(
+    async (payload) => {
+      const result = await customerApiService.createCustomer(payload);
+      if (result.ok) {
+        await fetchCustomers({ limit: 100, offset: 0 });
+      }
+      return result;
+    },
+    [fetchCustomers]
+  );
+
+  const updateCustomer = useCallback(
+    async (customerId, payload) => {
+      const result = await customerApiService.updateCustomer(customerId, payload);
+      if (result.ok) {
+        await fetchCustomers({ limit: 100, offset: 0 });
+      }
+      return result;
+    },
+    [fetchCustomers]
+  );
 
   const createOrder = useCallback(({ customer, items, paymentMethod }) => {
     let createdOrder = null;
@@ -268,6 +302,9 @@ export function MemberAppProvider({ children }) {
       profile,
       notifications,
       customers,
+      customersLoading,
+      customersError,
+      fetchCustomers,
       orders,
       wallet,
       transactions,
@@ -294,6 +331,9 @@ export function MemberAppProvider({ children }) {
       profile,
       notifications,
       customers,
+      customersLoading,
+      customersError,
+      fetchCustomers,
       orders,
       wallet,
       transactions,

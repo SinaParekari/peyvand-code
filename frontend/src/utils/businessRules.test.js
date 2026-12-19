@@ -60,15 +60,22 @@ test('validatePayoutForm enforces available balance and SHEBA format', () => {
   assert.deepEqual(valid, {});
 });
 
-test('validateCustomerForm rejects invalid phone and short address', () => {
-  const errs = validateCustomerForm({ fullName: 'عل', phone: '12345', address: 'تهران' });
+test('validateCustomerForm rejects invalid phone, postalCode, and short address', () => {
+  const errs = validateCustomerForm({
+    fullName: 'ع',
+    phone: '12345',
+    postalCode: '1234',
+    address: 'تهران'.slice(0, 3),
+  });
   assert.ok(errs.fullName);
   assert.ok(errs.phone);
+  assert.ok(errs.postalCode);
   assert.ok(errs.address);
 
   const ok = validateCustomerForm({
     fullName: 'علی رضایی',
     phone: '09123456789',
+    postalCode: '1234567890',
     address: 'تهران، خیابان ولیعصر، کوچه بهار، پلاک ۱۴',
   });
   assert.deepEqual(ok, {});

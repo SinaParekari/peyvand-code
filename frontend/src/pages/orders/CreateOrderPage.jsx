@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   UserPlus,
@@ -23,6 +23,7 @@ import {
 import { useMemberApp } from '../../context/MemberAppContext.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
 import { orderService } from '../../services/memberServices.js';
+import { customerApiService } from '../../services/customerApiService.js';
 import {
   calculateOrderTotals,
   canMemberPayWithWallet,
@@ -50,6 +51,7 @@ export default function CreateOrderPage() {
   const [selectedCustomerId, setSelectedCustomerId] = useState(
     preselectedId && customers.some((c) => c.id === preselectedId) ? preselectedId : ''
   );
+  const [selectedCustomerDetail, setSelectedCustomerDetail] = useState(null);
   const [customerSearch, setCustomerSearch] = useState('');
   const [newCustomerModalOpen, setNewCustomerModalOpen] = useState(false);
 
@@ -65,10 +67,39 @@ export default function CreateOrderPage() {
     [products]
   );
 
-  const selectedCustomer = useMemo(
-    () => customers.find((c) => c.id === selectedCustomerId) || null,
-    [customers, selectedCustomerId]
-  );
+  useEffect(() => {
+    if (preselectedId && !selectedCustomerId && customers.some((c) => c.id === preselectedId)) {
+      setSelectedCustomerId(preselectedId);
+    }
+  }, [preselectedId, selectedCustomerId, customers]);
+
+  useEffect(() => {
+    let active = true;
+    if (!selectedCustomerId) {
+      setSelectedCustomerDetail(null);
+      return () => {
+        active = false;
+      };
+    }
+
+    customerApiService.getCustomerDetail(selectedCustomerId).then((res) => {
+      if (!active) return;
+      if (res.ok && res.customer) {
+        setSelectedCustomerDetail(res.customer);
+      }
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [selectedCustomerId]);
+
+  const selectedCustomer = useMemo(() => {
+    if (selectedCustomerDetail && selectedCustomerDetail.id === selectedCustomerId) {
+      return selectedCustomerDetail;
+    }
+    return customers.find((c) => c.id === selectedCustomerId) || null;
+  }, [customers, selectedCustomerDetail, selectedCustomerId]);
 
   const filteredCustomers = useMemo(() => {
     const q = customerSearch.trim().toLowerCase();
@@ -122,10 +153,13 @@ export default function CreateOrderPage() {
     setCartItems((prev) => prev.filter((i) => i.id !== productId));
   };
 
-  const handleAddInlineCustomer = (formValues) => {
-    const created = addCustomer(formValues);
-    if (created) {
-      setSelectedCustomerId(created.id);
+  const handleAddInlineCustomer = async (formValues) => {
+    const result = await addCustomer(formValues);
+    if (!result.ok) {
+      return result;
+    }
+    if (result.customer?.id) {
+      setSelectedCustomerId(result.customer.id);
     }
     setNewCustomerModalOpen(false);
     showToast({
@@ -133,6 +167,7 @@ export default function CreateOrderPage() {
       description: `${formValues.fullName} برای این سفارش انتخاب گردید.`,
       type: 'success',
     });
+    return { ok: true };
   };
 
   const canGoNext = () => {

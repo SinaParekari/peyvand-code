@@ -147,14 +147,18 @@ export default function DashboardPage() {
     return list.sort((a, b) => (a.joinDate < b.joinDate ? 1 : -1)).slice(0, 5);
   }, [networkTree]);
 
-  const handleQuickAddCustomer = (formValues) => {
-    const created = addCustomer(formValues);
+  const handleQuickAddCustomer = async (formValues) => {
+    const result = await addCustomer(formValues);
+    if (!result.ok) {
+      return result;
+    }
     setCustomerModalOpen(false);
     showToast({
       title: 'مشتری جدید ثبت شد',
-      description: `${created?.fullName || formValues.fullName} به فهرست مشتریان شما اضافه شد.`,
+      description: `${result.customer?.fullName || formValues.fullName} به فهرست مشتریان شما اضافه شد.`,
       type: 'success',
     });
+    return { ok: true };
   };
 
   return (

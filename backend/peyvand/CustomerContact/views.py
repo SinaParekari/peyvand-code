@@ -1,3 +1,5 @@
+from django.core.exceptions import ValidationError as DjangoValidationError
+from rest_framework.exceptions import ValidationError
 from rest_framework.generics import ListAPIView, CreateAPIView, RetrieveUpdateAPIView
 from rest_framework.permissions import IsAuthenticated
 
@@ -22,10 +24,15 @@ class CustomerContactCreateView(CreateAPIView):
     permission_classes = [IsAuthenticated, IsApprovedActiveMember]
 
     def perform_create(self, serializer):
-        customer = create_customer_contact(
-            member=self.request.user,
-            customer_data=serializer.validated_data,
-        )
+        try:
+            customer = create_customer_contact(
+                member=self.request.user,
+                customer_data=serializer.validated_data,
+            )
+        except DjangoValidationError as exc:
+            raise ValidationError(
+                exc.message_dict if hasattr(exc, "message_dict") else exc.messages
+            )
 
         serializer.instance = customer
 class CustomerContactListView(ListAPIView):
@@ -74,9 +81,16 @@ class CustomerDetailUpdateView(RetrieveUpdateAPIView):
         )
 
     def perform_update(self, serializer):
-        update_customer_contact(
-            customer_contact=serializer.instance,
-            data=serializer.validated_data,
-            actor=self.request.user,
-        )
+        try:
+            customer = update_customer_contact(
+                customer_contact=serializer.instance,
+                data=serializer.validated_data,
+                actor=self.request.user,
+            )
+        except DjangoValidationError as exc:
+            raise ValidationError(
+                exc.message_dict if hasattr(exc, "message_dict") else exc.messages
+            )
+
+        serializer.instance = customer
 

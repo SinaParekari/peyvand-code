@@ -8,6 +8,7 @@ class CustomerContactCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = CustomerContact
         fields = [
+            "id",
             "full_name",
             "phone_number",
             "address",
@@ -16,6 +17,7 @@ class CustomerContactCreateSerializer(serializers.ModelSerializer):
             "email",
             "note",
         ]
+        read_only_fields = ["id"]
 
 class CustomerContactListSerializer(serializers.ModelSerializer):
 

@@ -1,94 +1,132 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { UserPlus, Eye, Edit3 } from 'lucide-react';
+import { UserPlus, Eye, Edit3, Loader2, RefreshCw } from 'lucide-react';
 import PageHeader from '../../components/layout/PageHeader.jsx';
 import DataTable from '../../components/tables/DataTable.jsx';
+import { AuthAlert } from '../../components/auth/AuthFormElements.jsx';
 import { SearchInput } from '../../components/forms/FormControls.jsx';
 import CustomerFormModal from '../../components/customers/CustomerFormModal.jsx';
 import { useMemberApp } from '../../context/MemberAppContext.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
+import { customerApiService } from '../../services/customerApiService.js';
 import { formatPhone } from '../../utils/formatters.js';
 
-const PAGE_SIZE = 6;
+const PAGE_SIZE = 10;
 
 export default function CustomersPage() {
   const navigate = useNavigate();
-  const { customers, orders, addCustomer, updateCustomer } = useMemberApp();
+  const { addCustomer, updateCustomer } = useMemberApp();
   const { showToast } = useToast();
 
+  const [items, setItems] = useState([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState('');
+
   const [search, setSearch] = useState('');
-  const [sortField, setSortField] = useState('createdAt');
-  const [sortDirection, setSortDirection] = useState('desc');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [page, setPage] = useState(1);
+
   const [modalOpen, setModalOpen] = useState(false);
   const [editingCustomer, setEditingCustomer] = useState(null);
+  const [loadingEditId, setLoadingEditId] = useState(null);
 
-  const enrichedCustomers = useMemo(() => {
-    return customers.map((customer) => ({
-      ...customer,
-      orderCount: orders.filter((o) => o.customerId === customer.id).length,
-    }));
-  }, [customers, orders]);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search]);
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const list = q
-      ? enrichedCustomers.filter(
-          (c) =>
-            c.fullName.toLowerCase().includes(q) ||
-            c.phone.includes(q) ||
-            (c.city || '').toLowerCase().includes(q)
-        )
-      : enrichedCustomers;
+  const loadCustomers = useCallback(async () => {
+    setLoading(true);
+    setErrorMessage('');
+    try {
+      const offset = (page - 1) * PAGE_SIZE;
+      const result = await customerApiService.listCustomers({
+        search: debouncedSearch,
+        limit: PAGE_SIZE,
+        offset,
+      });
 
-    return [...list].sort((a, b) => {
-      const av = a[sortField];
-      const bv = b[sortField];
-      if (av === bv) return 0;
-      const cmp = av > bv ? 1 : -1;
-      return sortDirection === 'asc' ? cmp : -cmp;
-    });
-  }, [enrichedCustomers, search, sortField, sortDirection]);
+      if (!result.ok) {
+        setErrorMessage(result.message || 'خطا در دریافت فهرست مشتریان.');
+        setItems([]);
+        setTotalCount(0);
+        return;
+      }
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const safePage = Math.min(page, totalPages);
-  const pagedData = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+      setItems(result.results);
+      setTotalCount(result.count);
+    } finally {
+      setLoading(false);
+    }
+  }, [debouncedSearch, page]);
 
-  const handleSort = (field) => {
-    if (sortField === field) {
-      setSortDirection((d) => (d === 'asc' ? 'desc' : 'asc'));
-    } else {
-      setSortField(field);
-      setSortDirection('asc');
+  useEffect(() => {
+    loadCustomers();
+  }, [loadCustomers]);
+
+  const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
+
+  const handleOpenEdit = async (row) => {
+    setLoadingEditId(row.id);
+    try {
+      const result = await customerApiService.getCustomerDetail(row.id);
+      if (!result.ok) {
+        showToast({
+          title: 'خطا در دریافت اطلاعات مشتری',
+          description: result.message,
+          type: 'error',
+        });
+        return;
+      }
+      setEditingCustomer(result.customer);
+      setModalOpen(true);
+    } finally {
+      setLoadingEditId(null);
     }
   };
 
-  const handleSubmitCustomer = (values) => {
+  const handleSubmitCustomer = async (values) => {
     if (editingCustomer) {
-      updateCustomer(editingCustomer.id, values);
+      const result = await updateCustomer(editingCustomer.id, values);
+      if (!result.ok) {
+        return result;
+      }
       showToast({
         title: 'اطلاعات مشتری به‌روزرسانی شد',
         description: `تغییرات مربوط به ${values.fullName} ذخیره گردید.`,
         type: 'success',
       });
     } else {
-      addCustomer(values);
-      setPage(1);
+      const result = await addCustomer(values);
+      if (!result.ok) {
+        return result;
+      }
       showToast({
         title: 'مشتری جدید ثبت شد',
         description: `${values.fullName} به فهرست مشتریان شما اضافه شد.`,
         type: 'success',
       });
+      if (page !== 1) {
+        setPage(1);
+        setModalOpen(false);
+        setEditingCustomer(null);
+        return result;
+      }
     }
+
     setModalOpen(false);
     setEditingCustomer(null);
+    await loadCustomers();
+    return { ok: true };
   };
 
   const columns = [
     {
       key: 'fullName',
       label: 'نام مشتری',
-      sortable: true,
       render: (row) => (
         <div>
           <p className="font-semibold text-[#182230]">{row.fullName}</p>
@@ -108,13 +146,11 @@ export default function CustomersPage() {
     {
       key: 'createdAt',
       label: 'تاریخ ثبت',
-      sortable: true,
       render: (row) => <span className="font-numeric text-xs text-[#64748B]">{row.createdAt}</span>,
     },
     {
       key: 'orderCount',
       label: 'تعداد سفارش‌ها',
-      sortable: true,
       render: (row) => (
         <span className="font-numeric font-semibold text-[#182230]">
           {row.orderCount} <span className="text-xs font-normal text-[#64748B]">سفارش</span>
@@ -141,14 +177,16 @@ export default function CustomersPage() {
           </button>
           <button
             type="button"
-            onClick={() => {
-              setEditingCustomer(row);
-              setModalOpen(true);
-            }}
+            disabled={loadingEditId === row.id}
+            onClick={() => handleOpenEdit(row)}
             aria-label={`ویرایش ${row.fullName}`}
-            className="h-8 px-2.5 rounded-md border border-[#E3E8F0] bg-white hover:bg-[#F5F7FB] text-xs font-medium text-[#182230] inline-flex items-center gap-1"
+            className="h-8 px-2.5 rounded-md border border-[#E3E8F0] bg-white hover:bg-[#F5F7FB] disabled:opacity-60 text-xs font-medium text-[#182230] inline-flex items-center gap-1"
           >
-            <Edit3 className="w-3.5 h-3.5 text-[#64748B]" />
+            {loadingEditId === row.id ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#64748B]" />
+            ) : (
+              <Edit3 className="w-3.5 h-3.5 text-[#64748B]" />
+            )}
             <span>ویرایش</span>
           </button>
         </div>
@@ -184,46 +222,62 @@ export default function CustomersPage() {
             setSearch(v);
             setPage(1);
           }}
-          placeholder="جستجو بر اساس نام مشتری، شماره موبایل یا شهر..."
+          placeholder="جستجو بر اساس نام مشتری یا شماره موبایل..."
           ariaLabel="جستجوی مشتریان"
           className="w-full sm:w-80"
         />
         <p className="text-xs text-[#64748B]">
           مجموع مشتریان یافت‌شده:{' '}
-          <span className="font-numeric font-semibold text-[#182230]">{filtered.length}</span> نفر
+          <span className="font-numeric font-semibold text-[#182230]">{totalCount}</span> نفر
         </p>
       </div>
 
-      <DataTable
-        columns={columns}
-        data={pagedData}
-        sortField={sortField}
-        sortDirection={sortDirection}
-        onSort={handleSort}
-        onRowClick={(row) => navigate(`/customers/${row.id}`)}
-        emptyTitle="مشتری با این مشخصات یافت نشد"
-        emptyDescription="عبارت جستجو را تغییر دهید یا مشتری جدیدی ثبت کنید."
-        emptyAction={
+      {errorMessage && !loading ? (
+        <div className="space-y-3">
+          <AuthAlert
+            variant="error"
+            title="خطا در دریافت مشتریان"
+            message={errorMessage}
+          />
           <button
             type="button"
-            onClick={() => {
-              setSearch('');
-              setEditingCustomer(null);
-              setModalOpen(true);
-            }}
-            className="h-9 px-4 rounded-lg bg-[#3867E8] text-white text-xs font-medium"
+            onClick={loadCustomers}
+            className="h-9 px-4 rounded-lg bg-white border border-[#E3E8F0] hover:bg-[#F5F7FB] text-xs font-medium text-[#182230] inline-flex items-center gap-1.5"
           >
-            افزودن مشتری جدید
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>تلاش مجدد</span>
           </button>
-        }
-        pagination={{
-          currentPage: safePage,
-          totalPages,
-          totalItems: filtered.length,
-          pageSize: PAGE_SIZE,
-          onPageChange: setPage,
-        }}
-      />
+        </div>
+      ) : (
+        <DataTable
+          columns={columns}
+          data={items}
+          loading={loading}
+          onRowClick={(row) => navigate(`/customers/${row.id}`)}
+          emptyTitle="مشتری با این مشخصات یافت نشد"
+          emptyDescription="عبارت جستجو را تغییر دهید یا مشتری جدیدی ثبت کنید."
+          emptyAction={
+            <button
+              type="button"
+              onClick={() => {
+                setSearch('');
+                setEditingCustomer(null);
+                setModalOpen(true);
+              }}
+              className="h-9 px-4 rounded-lg bg-[#3867E8] text-white text-xs font-medium"
+            >
+              افزودن مشتری جدید
+            </button>
+          }
+          pagination={{
+            currentPage: Math.min(page, totalPages),
+            totalPages,
+            totalItems: totalCount,
+            pageSize: PAGE_SIZE,
+            onPageChange: setPage,
+          }}
+        />
+      )}
 
       <CustomerFormModal
         open={modalOpen}

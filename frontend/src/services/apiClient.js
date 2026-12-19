@@ -217,11 +217,28 @@ function translateDrfMessage(message) {
       'تکمیل این فیلد الزامی است.',
     'This field is required.':
       'تکمیل این فیلد الزامی است.',
+    'Postal code must contain exactly 10 digits.':
+      'کد پستی باید دقیقاً ۱۰ رقم باشد.',
+    'Customer not found.':
+      'مشتری مورد نظر یافت نشد.',
+    'You do not have permission to access this customer.':
+      'شما اجازه دسترسی به اطلاعات این مشتری را ندارید.',
+    'Your membership is not active or approved.':
+      'عضویت شما هنوز تأیید نشده یا غیرفعال است.',
   };
 
   if (exactMap[msg]) return exactMap[msg];
 
   const lower = msg.toLowerCase();
+  if (lower.includes('already exists') && lower.includes('phone')) {
+    return 'مشتری با این شماره موبایل قبلاً ثبت شده است.';
+  }
+  if (lower.includes('postal code')) {
+    return 'کد پستی باید دقیقاً ۱۰ رقم باشد.';
+  }
+  if (lower.includes('valid email')) {
+    return 'فرمت ایمیل واردشده معتبر نیست.';
+  }
   if (lower.includes('too short')) {
     return 'رمز عبور واردشده کوتاه‌تر از حد مجاز است (حداقل ۸ کاراکتر).';
   }

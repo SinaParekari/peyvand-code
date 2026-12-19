@@ -2,20 +2,30 @@
  * Form validation utilities for PEYVAND Member Panel.
  */
 
+function normalizePersianDigits(value) {
+  return String(value || '')
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+}
+
 export function validateCustomerForm(values) {
   const errors = {};
   const name = String(values.fullName || '').trim();
-  const phone = String(values.phone || '').replace(/\s+/g, '');
+  const phone = normalizePersianDigits(values.phone).replace(/[\s-]+/g, '');
   const address = String(values.address || '').trim();
+  const postalCode = normalizePersianDigits(values.postalCode).replace(/\s+/g, '');
 
-  if (name.length < 3) {
-    errors.fullName = 'نام و نام خانوادگی مشتری باید حداقل ۳ کاراکتر باشد.';
+  if (name.length < 2) {
+    errors.fullName = 'نام و نام خانوادگی مشتری باید حداقل ۲ کاراکتر باشد.';
   }
-  if (!/^09\d{9}$/.test(phone)) {
+  if (!/^(09\d{9}|\+989\d{9}|989\d{9})$/.test(phone)) {
     errors.phone = 'شماره موبایل معتبر وارد کنید (مثال: 09123456789).';
   }
-  if (address.length < 10) {
-    errors.address = 'نشانی کامل تحویل (حداقل ۱۰ کاراکتر) را وارد کنید.';
+  if (!/^\d{10}$/.test(postalCode)) {
+    errors.postalCode = 'کد پستی باید دقیقاً ۱۰ رقم باشد.';
+  }
+  if (address.length < 5) {
+    errors.address = 'نشانی کامل تحویل (حداقل ۵ کاراکتر) را وارد کنید.';
   }
   if (values.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(values.email).trim())) {
     errors.email = 'فرمت ایمیل واردشده معتبر نیست.';
