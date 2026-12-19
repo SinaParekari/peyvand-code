@@ -1,6 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { INITIAL_MEMBER_PROFILE, INITIAL_NOTIFICATIONS } from '../data/mock/memberData.js';
-import { INITIAL_ORDERS } from '../data/mock/customersOrdersData.js';
 import {
   INITIAL_PAYOUT_REQUESTS,
   INITIAL_TOP_UP_REQUESTS,
@@ -8,11 +7,11 @@ import {
   INITIAL_WALLET_TRANSACTIONS,
 } from '../data/mock/financeNetworkData.js';
 import {
-  orderService,
   payoutService,
   walletService,
 } from '../services/memberServices.js';
 import { customerApiService } from '../services/customerApiService.js';
+import { orderApiService } from '../services/orderApiService.js';
 import { authService } from '../services/authService.js';
 import { setAuthFailureHandler } from '../services/apiClient.js';
 import { USER_ROLES, evaluateMemberAccess } from '../utils/authValidators.js';
@@ -63,7 +62,9 @@ export function MemberAppProvider({ children }) {
   const [customers, setCustomers] = useState([]);
   const [customersLoading, setCustomersLoading] = useState(false);
   const [customersError, setCustomersError] = useState('');
-  const [orders, setOrders] = useState(INITIAL_ORDERS);
+  const [orders, setOrders] = useState([]);
+  const [ordersLoading, setOrdersLoading] = useState(false);
+  const [ordersError, setOrdersError] = useState('');
   const [wallet] = useState(INITIAL_WALLET);
   const [transactions] = useState(INITIAL_WALLET_TRANSACTIONS);
   const [topUpRequests, setTopUpRequests] = useState(INITIAL_TOP_UP_REQUESTS);
@@ -87,6 +88,28 @@ export function MemberAppProvider({ children }) {
     setProfile(INITIAL_MEMBER_PROFILE);
     setCustomers([]);
     setCustomersError('');
+    setOrders([]);
+    setOrdersError('');
+  }, []);
+
+  const fetchOrders = useCallback(async () => {
+    if (!authService.hasStoredSession()) {
+      setOrders([]);
+      return { ok: false, results: [], count: 0 };
+    }
+    setOrdersLoading(true);
+    setOrdersError('');
+    try {
+      const result = await orderApiService.listAllOrders();
+      if (result.ok) {
+        setOrders(result.results);
+      } else {
+        setOrdersError(result.message || 'خطا در دریافت فهرست سفارش‌ها.');
+      }
+      return result;
+    } finally {
+      setOrdersLoading(false);
+    }
   }, []);
 
   const fetchCustomers = useCallback(async ({ search = '', limit = 100, offset = 0 } = {}) => {
@@ -152,6 +175,8 @@ export function MemberAppProvider({ children }) {
       setProfile(INITIAL_MEMBER_PROFILE);
       setCustomers([]);
       setCustomersError('');
+      setOrders([]);
+      setOrdersError('');
     });
     return () => setAuthFailureHandler(null);
   }, []);
@@ -172,9 +197,10 @@ export function MemberAppProvider({ children }) {
       });
       if (access.allowed) {
         fetchCustomers({ limit: 100, offset: 0 });
+        fetchOrders();
       }
     }
-  }, [authUser, fetchCustomers]);
+  }, [authUser, fetchCustomers, fetchOrders]);
 
   const addCustomer = useCallback(
     async (payload) => {
@@ -198,43 +224,31 @@ export function MemberAppProvider({ children }) {
     [fetchCustomers]
   );
 
-  const createOrder = useCallback(({ customer, items, paymentMethod }) => {
-    let createdOrder = null;
-    setOrders((prev) => {
-      createdOrder = orderService.buildMockOrder({
-        customer,
-        items,
+  const createOrder = useCallback(
+    async ({ customer, items, paymentMethod }) => {
+      const result = await orderApiService.createOrder({
+        customerId: customer?.id ?? customer,
         paymentMethod,
-        existingCount: prev.length,
+        items,
       });
-      return [createdOrder, ...prev];
-    });
-    return createdOrder;
-  }, []);
+      if (result.ok) {
+        await fetchOrders();
+      }
+      return result;
+    },
+    [fetchOrders]
+  );
 
-  const cancelOrder = useCallback((orderId) => {
-    setOrders((prev) =>
-      prev.map((ord) => {
-        if (ord.id !== orderId || ord.status !== 'PENDING') return ord;
-        return {
-          ...ord,
-          status: 'CANCELLED',
-          paymentStatus: 'CANCELLED',
-          profitSettlementStatus: 'NOT_APPLICABLE',
-          timeline: [
-            ...ord.timeline.filter((t) => t.completed),
-            {
-              key: 'CANCELLED',
-              label: 'لغو سفارش توسط عضو پیش از تایید پرداخت',
-              date: '1405/08/30 - اکنون',
-              completed: true,
-              isDanger: true,
-            },
-          ],
-        };
-      })
-    );
-  }, []);
+  const cancelOrder = useCallback(
+    async (orderId, reason) => {
+      const result = await orderApiService.cancelOrder(orderId, reason);
+      if (result.ok) {
+        await fetchOrders();
+      }
+      return result;
+    },
+    [fetchOrders]
+  );
 
   const createTopUpRequest = useCallback((amount) => {
     let created = null;
@@ -306,6 +320,9 @@ export function MemberAppProvider({ children }) {
       customersError,
       fetchCustomers,
       orders,
+      ordersLoading,
+      ordersError,
+      fetchOrders,
       wallet,
       transactions,
       topUpRequests,
@@ -335,6 +352,9 @@ export function MemberAppProvider({ children }) {
       customersError,
       fetchCustomers,
       orders,
+      ordersLoading,
+      ordersError,
+      fetchOrders,
       wallet,
       transactions,
       topUpRequests,

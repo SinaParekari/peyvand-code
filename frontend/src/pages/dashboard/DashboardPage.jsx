@@ -403,7 +403,7 @@ export default function DashboardPage() {
                         className="hover:bg-[#F5F7FB] cursor-pointer transition-colors"
                       >
                         <td className="py-3 font-numeric font-medium text-[#3867E8]" dir="ltr">
-                          {ord.id}
+                          {ord.orderNumber || ord.id}
                         </td>
                         <td className="py-3 font-medium text-[#182230]">{ord.customerName}</td>
                         <td className="py-3 font-numeric text-xs text-[#64748B]">{ord.createdAt}</td>

@@ -1,36 +1,90 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   ArrowRight,
-  Copy,
-  ExternalLink,
-  XCircle,
   CreditCard,
-  ShieldAlert,
+  Hash,
+  Loader2,
   MapPin,
   Phone,
+  RefreshCw,
+  ShieldAlert,
+  Truck,
+  XCircle,
 } from 'lucide-react';
 import PageHeader from '../../components/layout/PageHeader.jsx';
 import StatusBadge from '../../components/common/StatusBadge.jsx';
 import { MoneyDisplay } from '../../components/common/MoneyDisplay.jsx';
-import { EmptyState } from '../../components/common/FeedbackStates.jsx';
-import { ConfirmationDialog, Modal } from '../../components/common/Modal.jsx';
+import { EmptyState, LoadingState } from '../../components/common/FeedbackStates.jsx';
+import { AuthAlert } from '../../components/auth/AuthFormElements.jsx';
+import { FormTextarea } from '../../components/forms/FormControls.jsx';
+import { Modal } from '../../components/common/Modal.jsx';
 import { OrderTimeline } from '../../components/orders/OrderWizardComponents.jsx';
 import { useMemberApp } from '../../context/MemberAppContext.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
+import { orderApiService } from '../../services/orderApiService.js';
 import { formatPhone } from '../../utils/formatters.js';
+
+const CANCELLABLE_STATUSES = ['PENDING', 'PAID', 'PROCESSING'];
 
 export default function OrderDetailPage() {
   const { orderId } = useParams();
-  const { orders, cancelOrder } = useMemberApp();
+  const { cancelOrder } = useMemberApp();
   const { showToast } = useToast();
 
-  const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
+  const [order, setOrder] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [notFound, setNotFound] = useState(false);
+  const [errorMessage, setErrorMessage] = useState('');
+
+  const [cancelModalOpen, setCancelModalOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
+  const [cancelError, setCancelError] = useState('');
+  const [cancelSubmitting, setCancelSubmitting] = useState(false);
+
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
 
-  const order = orders.find((o) => o.id === orderId);
+  const loadOrder = useCallback(async () => {
+    setLoading(true);
+    setNotFound(false);
+    setErrorMessage('');
+    try {
+      const result = await orderApiService.getOrderDetail(orderId);
+      if (!result.ok) {
+        if (result.status === 404) {
+          setNotFound(true);
+        } else {
+          setErrorMessage(result.message || 'خطا در دریافت جزئیات سفارش.');
+        }
+        setOrder(null);
+        return;
+      }
+      setOrder(result.order);
+    } finally {
+      setLoading(false);
+    }
+  }, [orderId]);
 
-  if (!order) {
+  useEffect(() => {
+    loadOrder();
+  }, [loadOrder]);
+
+  if (loading) {
+    return (
+      <div className="space-y-6">
+        <Link
+          to="/orders"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-[#64748B] hover:text-[#3867E8]"
+        >
+          <ArrowRight className="w-4 h-4" />
+          <span>بازگشت به فهرست سفارش‌ها</span>
+        </Link>
+        <LoadingState rows={6} />
+      </div>
+    );
+  }
+
+  if (notFound) {
     return (
       <EmptyState
         title="سفارش مورد نظر یافت نشد"
@@ -47,31 +101,69 @@ export default function OrderDetailPage() {
     );
   }
 
-  const canCancel = order.status === 'PENDING';
-  const hasPublicLink = order.paymentMethod === 'PUBLIC_MOCK_LINK' && Boolean(order.paymentLink);
+  if (errorMessage || !order) {
+    return (
+      <div className="space-y-4">
+        <Link
+          to="/orders"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-[#64748B] hover:text-[#3867E8]"
+        >
+          <ArrowRight className="w-4 h-4" />
+          <span>بازگشت به فهرست سفارش‌ها</span>
+        </Link>
+        <AuthAlert
+          variant="error"
+          title="خطا در دریافت جزئیات سفارش"
+          message={errorMessage || 'اطلاعات سفارش در دسترس نیست.'}
+        />
+        <button
+          type="button"
+          onClick={loadOrder}
+          className="h-9 px-4 rounded-lg bg-white border border-[#E3E8F0] hover:bg-[#F5F7FB] text-xs font-medium text-[#182230] inline-flex items-center gap-1.5"
+        >
+          <RefreshCw className="w-3.5 h-3.5" />
+          <span>تلاش مجدد</span>
+        </button>
+      </div>
+    );
+  }
 
-  const handleCopyPaymentLink = async () => {
-    if (!order.paymentLink) return;
-    try {
-      await navigator.clipboard.writeText(order.paymentLink);
-      showToast({
-        title: 'لینک پرداخت کپی شد',
-        description: 'لینک پرداخت عمومی مشتری در حافظه کلیپ‌بورد ذخیره شد.',
-        type: 'success',
-      });
-    } catch {
-      showToast({ title: 'لینک پرداخت', description: order.paymentLink, type: 'info' });
-    }
+  const canCancel = CANCELLABLE_STATUSES.includes(order.status);
+
+  const handleOpenCancel = () => {
+    setCancelReason('');
+    setCancelError('');
+    setCancelModalOpen(true);
   };
 
-  const handleConfirmCancel = () => {
-    cancelOrder(order.id);
-    setCancelDialogOpen(false);
-    showToast({
-      title: 'سفارش لغو شد',
-      description: `سفارش ${order.id} پیش از تایید پرداخت لغو گردید.`,
-      type: 'warning',
-    });
+  const handleConfirmCancel = async (e) => {
+    e.preventDefault();
+    const trimmed = cancelReason.trim();
+    if (!trimmed) {
+      setCancelError('وارد کردن دلیل لغو سفارش الزامی است.');
+      return;
+    }
+
+    setCancelError('');
+    setCancelSubmitting(true);
+    try {
+      const result = await cancelOrder(order.id, trimmed);
+      if (!result.ok) {
+        setCancelError(result.fieldErrors?.reason || result.message);
+        return;
+      }
+
+      setOrder(result.order);
+      setCancelModalOpen(false);
+      setCancelReason('');
+      showToast({
+        title: 'سفارش لغو شد',
+        description: `سفارش ${order.orderNumber} با موفقیت لغو گردید.`,
+        type: 'warning',
+      });
+    } finally {
+      setCancelSubmitting(false);
+    }
   };
 
   return (
@@ -87,20 +179,10 @@ export default function OrderDetailPage() {
       </div>
 
       <PageHeader
-        title={`سفارش ${order.id}`}
+        title={`سفارش ${order.orderNumber}`}
         subtitle={`تاریخ ثبت: ${order.createdAt} · مشتری: ${order.customerName}`}
         actions={
           <>
-            {hasPublicLink && (
-              <button
-                type="button"
-                onClick={handleCopyPaymentLink}
-                className="h-10 px-4 rounded-lg bg-white border border-[#E3E8F0] text-[#152238] hover:bg-[#F5F7FB] text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap"
-              >
-                <Copy className="w-4 h-4 text-[#3867E8]" />
-                <span>کپی لینک پرداخت</span>
-              </button>
-            )}
             <button
               type="button"
               onClick={() => setPaymentModalOpen(true)}
@@ -112,7 +194,7 @@ export default function OrderDetailPage() {
             {canCancel && (
               <button
                 type="button"
-                onClick={() => setCancelDialogOpen(true)}
+                onClick={handleOpenCancel}
                 className="h-10 px-4 rounded-lg bg-[#D9534F] hover:bg-[#c4423e] text-white text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap"
               >
                 <XCircle className="w-4 h-4" />
@@ -148,7 +230,7 @@ export default function OrderDetailPage() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Main Left/Start Column: Items & Financial Summary */}
+        {/* Main Column: Items & Financial Summary */}
         <div className="lg:col-span-8 space-y-6">
           {/* Items Table */}
           <div className="bg-white border border-[#E3E8F0] rounded-xl overflow-hidden">
@@ -171,9 +253,16 @@ export default function OrderDetailPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E3E8F0] text-sm">
-                  {order.items.map((item, idx) => (
-                    <tr key={`${item.productId}-${idx}`}>
-                      <td className="px-4 py-3.5 font-medium text-[#182230]">{item.name}</td>
+                  {order.items.map((item) => (
+                    <tr key={item.id}>
+                      <td className="px-4 py-3.5">
+                        <p className="font-medium text-[#182230]">{item.name}</p>
+                        {item.sku && (
+                          <p className="text-[11px] text-[#64748B] font-numeric mt-0.5" dir="ltr">
+                            {item.sku}
+                          </p>
+                        )}
+                      </td>
                       <td className="px-4 py-3.5 font-numeric">{item.quantity}</td>
                       <td className="px-4 py-3.5">
                         <MoneyDisplay amount={item.retailPrice} size="sm" />
@@ -182,10 +271,10 @@ export default function OrderDetailPage() {
                         <MoneyDisplay amount={item.memberPrice} size="sm" tone="royal" />
                       </td>
                       <td className="px-4 py-3.5 font-numeric text-[#19A995]">
-                        {item.bv * item.quantity}
+                        {item.totalBv}
                       </td>
                       <td className="px-4 py-3.5 text-end">
-                        <MoneyDisplay amount={item.retailPrice * item.quantity} size="sm" />
+                        <MoneyDisplay amount={item.totalRetailPrice} size="sm" />
                       </td>
                     </tr>
                   ))}
@@ -238,10 +327,32 @@ export default function OrderDetailPage() {
                 {formatPhone(order.customerPhone)}
               </span>
             </p>
+            {order.shippingPostalCode && (
+              <p className="text-xs text-[#64748B] flex items-center gap-2">
+                <Hash className="w-3.5 h-3.5 text-[#64748B]" />
+                <span>
+                  کد پستی:{' '}
+                  <span className="font-numeric text-[#182230]" dir="ltr">
+                    {order.shippingPostalCode}
+                  </span>
+                </span>
+              </p>
+            )}
             <p className="text-xs text-[#182230] flex items-start gap-2 leading-relaxed">
               <MapPin className="w-3.5 h-3.5 text-[#19A995] shrink-0 mt-0.5" />
               <span>{order.customerAddress}</span>
             </p>
+            {order.trackingCode && (
+              <p className="text-xs text-[#64748B] flex items-center gap-2 pt-2 border-t border-[#E3E8F0]">
+                <Truck className="w-3.5 h-3.5 text-[#19A995]" />
+                <span>
+                  کد رهگیری مرسوله:{' '}
+                  <span className="font-numeric font-semibold text-[#182230]" dir="ltr">
+                    {order.trackingCode}
+                  </span>
+                </span>
+              </p>
+            )}
           </div>
         </div>
 
@@ -268,13 +379,15 @@ export default function OrderDetailPage() {
         open={paymentModalOpen}
         onClose={() => setPaymentModalOpen(false)}
         title="جزئیات پرداخت سفارش"
-        subtitle={`شماره سفارش: ${order.id}`}
+        subtitle={`شماره سفارش: ${order.orderNumber}`}
       >
         <div className="space-y-3 text-sm">
           <div className="flex items-center justify-between py-2 border-b border-[#E3E8F0]">
             <span className="text-[#64748B]">روش پرداخت</span>
             <span className="font-medium text-[#182230]">
-              {order.paymentMethod === 'WALLET' ? 'کیف پول عضو (WALLET)' : 'لینک پرداخت عمومی (PUBLIC_MOCK_LINK)'}
+              {order.paymentMethod === 'WALLET'
+                ? 'کیف پول عضو (WALLET)'
+                : 'لینک پرداخت عمومی (PUBLIC_MOCK_LINK)'}
             </span>
           </div>
           <div className="flex items-center justify-between py-2 border-b border-[#E3E8F0]">
@@ -282,45 +395,70 @@ export default function OrderDetailPage() {
             <StatusBadge status={order.paymentStatus} />
           </div>
           <div className="flex items-center justify-between py-2 border-b border-[#E3E8F0]">
-            <span className="text-[#64748B]">کد پیگیری / مرجع پرداخت</span>
-            <span className="font-numeric text-[#182230]" dir="ltr">
-              {order.paymentReference || 'هنوز ثبت نشده'}
+            <span className="text-[#64748B]">تسویه سود خرده‌فروشی</span>
+            <StatusBadge status={order.profitSettlementStatus} />
+          </div>
+          <div className="flex items-center justify-between py-2">
+            <span className="text-[#64748B]">تاریخ پرداخت</span>
+            <span className="font-numeric text-[#182230]">
+              {order.paidAt || 'هنوز پرداخت نشده'}
             </span>
           </div>
-          {hasPublicLink && (
-            <div className="pt-2 space-y-2">
-              <span className="text-xs text-[#64748B] block">لینک پرداخت عمومی مشتری</span>
-              <div className="flex items-center gap-2">
-                <code
-                  dir="ltr"
-                  className="flex-1 px-3 py-2 rounded-lg bg-[#F5F7FB] border border-[#E3E8F0] text-xs font-numeric text-[#182230] truncate"
-                >
-                  {order.paymentLink}
-                </code>
-                <button
-                  type="button"
-                  onClick={handleCopyPaymentLink}
-                  className="h-9 px-3 rounded-lg bg-[#3867E8] text-white text-xs font-medium inline-flex items-center gap-1 shrink-0"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  <span>کپی</span>
-                </button>
-              </div>
-            </div>
-          )}
         </div>
       </Modal>
 
-      <ConfirmationDialog
-        open={cancelDialogOpen}
-        onClose={() => setCancelDialogOpen(false)}
-        onConfirm={handleConfirmCancel}
-        title="لغو سفارش در انتظار پرداخت"
-        description={`آیا از لغو سفارش ${order.id} برای مشتری ${order.customerName} اطمینان دارید؟ پس از لغو، لینک پرداخت این سفارش غیرفعال خواهد شد.`}
-        confirmLabel="لغو سفارش"
-        cancelLabel="انصراف"
-        variant="danger"
-      />
+      {/* Cancel Order Modal (requires reason per DRF OrderCancelSerializer) */}
+      <Modal
+        open={cancelModalOpen}
+        onClose={cancelSubmitting ? () => {} : () => setCancelModalOpen(false)}
+        title="لغو سفارش"
+        subtitle={`سفارش ${order.orderNumber} · مشتری: ${order.customerName}`}
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={cancelSubmitting}
+              onClick={() => setCancelModalOpen(false)}
+              className="h-10 px-4 rounded-lg bg-white border border-[#E3E8F0] text-[#152238] hover:bg-[#F5F7FB] disabled:opacity-60 text-sm font-medium transition-colors"
+            >
+              انصراف
+            </button>
+            <button
+              type="submit"
+              form="cancel-order-form"
+              disabled={cancelSubmitting}
+              className="h-10 px-5 rounded-lg bg-[#D9534F] hover:bg-[#c4423e] disabled:opacity-60 text-white text-sm font-medium inline-flex items-center gap-2 transition-colors"
+            >
+              {cancelSubmitting && (
+                <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
+              )}
+              <span>{cancelSubmitting ? 'در حال لغو...' : 'تأیید لغو سفارش'}</span>
+            </button>
+          </>
+        }
+      >
+        <form id="cancel-order-form" onSubmit={handleConfirmCancel} className="space-y-4" noValidate>
+          <p className="text-sm text-[#64748B] leading-relaxed">
+            لطفاً دلیل لغو این سفارش را وارد کنید. این مورد در تاریخچه وضعیت سفارش ثبت خواهد شد.
+          </p>
+          <FormTextarea
+            id="cancel-order-reason"
+            name="reason"
+            label="دلیل لغو سفارش"
+            required
+            rows={3}
+            maxLength={500}
+            value={cancelReason}
+            onChange={(e) => {
+              setCancelReason(e.target.value);
+              if (cancelError) setCancelError('');
+            }}
+            error={cancelError}
+            disabled={cancelSubmitting}
+            placeholder="مثال: مشتری از خرید منصرف شد."
+          />
+        </form>
+      </Modal>
     </div>
   );
 }

@@ -101,8 +101,9 @@ export default function Topbar({ onOpenMobileMenu, onLogout }) {
       orders: orders
         .filter(
           (o) =>
+            (o.orderNumber || '').toLowerCase().includes(q) ||
             o.id.toLowerCase().includes(q) ||
-            o.customerName.toLowerCase().includes(q)
+            (o.customerName || '').toLowerCase().includes(q)
         )
         .slice(0, 3),
       customers: customers
@@ -173,7 +174,7 @@ export default function Topbar({ onOpenMobileMenu, onLogout }) {
                         >
                           <span className="font-medium text-[#182230]">{ord.customerName}</span>
                           <span className="font-numeric text-[#3867E8]" dir="ltr">
-                            {ord.id}
+                            {ord.orderNumber || ord.id}
                           </span>
                         </button>
                       ))}

@@ -359,7 +359,7 @@ export default function CustomerDetailPage() {
                       {customerOrders.map((ord) => (
                         <tr
                           key={ord.id}
-                          onClick={() => navigate(`/orders/${ord.orderNumber}`)}
+                          onClick={() => navigate(`/orders/${ord.id}`)}
                           className="hover:bg-[#F5F7FB] cursor-pointer transition-colors"
                         >
                           <td className="px-4 py-3.5 font-numeric font-medium text-[#3867E8]" dir="ltr">

@@ -225,11 +225,26 @@ function translateDrfMessage(message) {
       'شما اجازه دسترسی به اطلاعات این مشتری را ندارید.',
     'Your membership is not active or approved.':
       'عضویت شما هنوز تأیید نشده یا غیرفعال است.',
+    'Order not found.':
+      'سفارش مورد نظر یافت نشد.',
+    'Order must contain at least one item.':
+      'سفارش باید حداقل شامل یک محصول باشد.',
+    'Cancellation reason is required.':
+      'وارد کردن دلیل لغو سفارش الزامی است.',
+    'Product does not exist or is inactive.':
+      'محصول انتخاب‌شده در دسترس نیست یا غیرفعال است.',
+    'This product already exists in the order.':
+      'هر محصول فقط یک بار می‌تواند در سفارش ثبت شود.',
+    'Invalid payment method.':
+      'روش پرداخت انتخاب‌شده معتبر نیست.',
   };
 
   if (exactMap[msg]) return exactMap[msg];
 
   const lower = msg.toLowerCase();
+  if (lower.includes('cannot change order status')) {
+    return 'در وضعیت فعلی سفارش امکان انجام این تغییر وجود ندارد.';
+  }
   if (lower.includes('already exists') && lower.includes('phone')) {
     return 'مشتری با این شماره موبایل قبلاً ثبت شده است.';
   }

@@ -11,6 +11,7 @@ import {
   MapPin,
   Phone,
   RefreshCw,
+  Loader2,
 } from 'lucide-react';
 import PageHeader from '../../components/layout/PageHeader.jsx';
 import { SearchInput } from '../../components/forms/FormControls.jsx';
@@ -64,6 +65,8 @@ export default function CreateOrderPage() {
   const [productsError, setProductsError] = useState('');
   const [cartItems, setCartItems] = useState([]);
   const [paymentMethod, setPaymentMethod] = useState(PAYMENT_METHODS.PUBLIC_MOCK_LINK);
+  const [submittingOrder, setSubmittingOrder] = useState(false);
+  const [submitError, setSubmitError] = useState('');
   const [submittedOrder, setSubmittedOrder] = useState(null);
 
   const loadProducts = useCallback(async () => {
@@ -193,32 +196,40 @@ export default function CreateOrderPage() {
   const canGoNext = () => {
     if (step === 1) return Boolean(selectedCustomer);
     if (step === 2) return cartItems.length > 0;
-    if (step === 4 && paymentMethod === PAYMENT_METHODS.WALLET) return walletSufficient;
     return true;
   };
 
-  const handleConfirmOrder = () => {
+  const handleConfirmOrder = async () => {
     if (!selectedCustomer || cartItems.length === 0) return;
-    if (paymentMethod === PAYMENT_METHODS.WALLET && !walletSufficient) {
-      showToast({
-        title: 'موجودی کیف پول کافی نیست',
-        description: 'ابتدا کیف پول خود را شارژ کنید یا روش لینک پرداخت عمومی را برگزینید.',
-        type: 'error',
-      });
-      return;
-    }
 
-    const created = createOrder({
-      customer: selectedCustomer,
-      items: cartItems,
-      paymentMethod,
-    });
-    setSubmittedOrder(created);
-    showToast({
-      title: 'سفارش با موفقیت ثبت شد',
-      description: `شماره سفارش ${created?.id} ایجاد شد و در وضعیت انتظار تایید پرداخت قرار گرفت.`,
-      type: 'success',
-    });
+    setSubmitError('');
+    setSubmittingOrder(true);
+    try {
+      const result = await createOrder({
+        customer: selectedCustomer,
+        items: cartItems,
+        paymentMethod,
+      });
+
+      if (!result.ok) {
+        setSubmitError(result.message || 'خطا در ثبت سفارش جدید.');
+        showToast({
+          title: 'ثبت سفارش انجام نشد',
+          description: result.message,
+          type: 'error',
+        });
+        return;
+      }
+
+      setSubmittedOrder(result.order);
+      showToast({
+        title: 'سفارش با موفقیت ثبت شد',
+        description: `شماره سفارش ${result.order?.orderNumber} ایجاد شد و در وضعیت انتظار تایید پرداخت قرار گرفت.`,
+        type: 'success',
+      });
+    } finally {
+      setSubmittingOrder(false);
+    }
   };
 
   const handleCopyLink = async (link) => {
@@ -240,7 +251,7 @@ export default function CreateOrderPage() {
             <CheckCircle2 className="w-8 h-8" />
           </div>
           <h1 className="mt-4 text-xl font-bold text-[#182230]">
-            سفارش {submittedOrder.id} با موفقیت ثبت شد
+            سفارش {submittedOrder.orderNumber} با موفقیت ثبت شد
           </h1>
           <p className="mt-2 text-sm text-[#64748B] max-w-lg mx-auto leading-relaxed">
             {isLink
@@ -627,6 +638,16 @@ export default function CreateOrderPage() {
       {/* STEP 5: CONFIRMATION */}
       {step === 5 && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          {step === 5 && submitError && (
+            <div className="lg:col-span-12">
+              <AuthAlert
+                variant="error"
+                title="خطا در ثبت سفارش"
+                message={submitError}
+              />
+            </div>
+          )}
+
           <div className="lg:col-span-7 space-y-4">
             <div className="bg-white border border-[#E3E8F0] rounded-xl p-5 space-y-3">
               <h2 className="text-sm font-semibold text-[#182230] pb-2.5 border-b border-[#E3E8F0]">
@@ -706,11 +727,16 @@ export default function CreateOrderPage() {
         ) : (
           <button
             type="button"
+            disabled={submittingOrder}
             onClick={handleConfirmOrder}
-            className="h-10 px-6 rounded-lg bg-[#159B76] hover:bg-[#118262] text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors"
+            className="h-10 px-6 rounded-lg bg-[#159B76] hover:bg-[#118262] disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors"
           >
-            <CheckCircle2 className="w-4 h-4" />
-            <span>تایید و ثبت نهایی سفارش</span>
+            {submittingOrder ? (
+              <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
+            ) : (
+              <CheckCircle2 className="w-4 h-4" />
+            )}
+            <span>{submittingOrder ? 'در حال ثبت سفارش...' : 'تایید و ثبت نهایی سفارش'}</span>
           </button>
         )}
       </div>

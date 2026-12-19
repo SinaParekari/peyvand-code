@@ -1,9 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Plus, Eye } from 'lucide-react';
+import { Plus, Eye, RefreshCw } from 'lucide-react';
 import PageHeader from '../../components/layout/PageHeader.jsx';
 import DataTable from '../../components/tables/DataTable.jsx';
 import StatusBadge from '../../components/common/StatusBadge.jsx';
+import { AuthAlert } from '../../components/auth/AuthFormElements.jsx';
 import { MoneyDisplay } from '../../components/common/MoneyDisplay.jsx';
 import { SearchInput, DateRangeFilter } from '../../components/forms/FormControls.jsx';
 import { useMemberApp } from '../../context/MemberAppContext.jsx';
@@ -23,33 +24,43 @@ const ORDER_STATUS_FILTERS = [
 
 export default function OrdersPage() {
   const navigate = useNavigate();
-  const { orders } = useMemberApp();
+  const { orders, ordersLoading, ordersError, fetchOrders } = useMemberApp();
 
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [search, setSearch] = useState('');
   const [monthFilter, setMonthFilter] = useState('');
-  const [sortField, setSortField] = useState('createdAt');
+  const [sortField, setSortField] = useState('createdAtRaw');
   const [sortDirection, setSortDirection] = useState('desc');
   const [page, setPage] = useState(1);
+
+  useEffect(() => {
+    fetchOrders();
+  }, [fetchOrders]);
 
   const filteredOrders = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = orders.filter((ord) => {
       if (statusFilter !== 'ALL' && ord.status !== statusFilter) return false;
-      if (monthFilter && !ord.createdAt.startsWith(monthFilter)) return false;
+      if (
+        monthFilter &&
+        !ord.createdAt.startsWith(monthFilter) &&
+        !(ord.createdAtRaw || '').startsWith(monthFilter)
+      ) {
+        return false;
+      }
       if (q) {
         return (
+          (ord.orderNumber || '').toLowerCase().includes(q) ||
           ord.id.toLowerCase().includes(q) ||
-          ord.customerName.toLowerCase().includes(q) ||
-          (ord.customerPhone || '').includes(q)
+          (ord.customerName || '').toLowerCase().includes(q)
         );
       }
       return true;
     });
 
     return [...list].sort((a, b) => {
-      const av = a[sortField];
-      const bv = b[sortField];
+      const av = sortField === 'createdAt' ? a.createdAtRaw : a[sortField];
+      const bv = sortField === 'createdAt' ? b.createdAtRaw : b[sortField];
       if (av === bv) return 0;
       const cmp = av > bv ? 1 : -1;
       return sortDirection === 'asc' ? cmp : -cmp;
@@ -61,22 +72,23 @@ export default function OrdersPage() {
   const pagedOrders = filteredOrders.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
   const handleSort = (field) => {
-    if (sortField === field) {
+    const actualField = field === 'createdAt' ? 'createdAtRaw' : field;
+    if (sortField === actualField) {
       setSortDirection((d) => (d === 'asc' ? 'desc' : 'asc'));
     } else {
-      setSortField(field);
+      setSortField(actualField);
       setSortDirection('desc');
     }
   };
 
   const columns = [
     {
-      key: 'id',
+      key: 'orderNumber',
       label: 'شماره سفارش',
       sortable: true,
       render: (row) => (
         <span className="font-numeric font-semibold text-[#3867E8]" dir="ltr">
-          {row.id}
+          {row.orderNumber}
         </span>
       ),
     },
@@ -134,7 +146,7 @@ export default function OrdersPage() {
             e.stopPropagation();
             navigate(`/orders/${row.id}`);
           }}
-          aria-label={`مشاهده سفارش ${row.id}`}
+          aria-label={`مشاهده سفارش ${row.orderNumber}`}
           className="h-8 px-2.5 rounded-md border border-[#E3E8F0] bg-white hover:bg-[#F5F7FB] text-xs font-medium text-[#182230] inline-flex items-center gap-1"
         >
           <Eye className="w-3.5 h-3.5 text-[#3867E8]" />
@@ -210,36 +222,55 @@ export default function OrdersPage() {
         </div>
       </div>
 
-      <DataTable
-        columns={columns}
-        data={pagedOrders}
-        sortField={sortField}
-        sortDirection={sortDirection}
-        onSort={handleSort}
-        onRowClick={(row) => navigate(`/orders/${row.id}`)}
-        emptyTitle="سفارشی مطابق فیلتر انتخاب‌شده یافت نشد"
-        emptyDescription="فیلتر وضعیت یا تاریخ را تغییر دهید یا سفارش جدیدی ثبت کنید."
-        emptyAction={
+      {ordersError && !ordersLoading ? (
+        <div className="space-y-3">
+          <AuthAlert
+            variant="error"
+            title="خطا در دریافت سفارش‌ها"
+            message={ordersError}
+          />
           <button
             type="button"
-            onClick={() => {
-              setStatusFilter('ALL');
-              setSearch('');
-              setMonthFilter('');
-            }}
-            className="h-9 px-4 rounded-lg bg-[#3867E8] text-white text-xs font-medium"
+            onClick={fetchOrders}
+            className="h-9 px-4 rounded-lg bg-white border border-[#E3E8F0] hover:bg-[#F5F7FB] text-xs font-medium text-[#182230] inline-flex items-center gap-1.5"
           >
-            نمایش همه سفارش‌ها
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>تلاش مجدد</span>
           </button>
-        }
-        pagination={{
-          currentPage: safePage,
-          totalPages,
-          totalItems: filteredOrders.length,
-          pageSize: PAGE_SIZE,
-          onPageChange: setPage,
-        }}
-      />
+        </div>
+      ) : (
+        <DataTable
+          columns={columns}
+          data={pagedOrders}
+          loading={ordersLoading}
+          sortField={sortField === 'createdAtRaw' ? 'createdAt' : sortField}
+          sortDirection={sortDirection}
+          onSort={handleSort}
+          onRowClick={(row) => navigate(`/orders/${row.id}`)}
+          emptyTitle="سفارشی مطابق فیلتر انتخاب‌شده یافت نشد"
+          emptyDescription="فیلتر وضعیت یا تاریخ را تغییر دهید یا سفارش جدیدی ثبت کنید."
+          emptyAction={
+            <button
+              type="button"
+              onClick={() => {
+                setStatusFilter('ALL');
+                setSearch('');
+                setMonthFilter('');
+              }}
+              className="h-9 px-4 rounded-lg bg-[#3867E8] text-white text-xs font-medium"
+            >
+              نمایش همه سفارش‌ها
+            </button>
+          }
+          pagination={{
+            currentPage: safePage,
+            totalPages,
+            totalItems: filteredOrders.length,
+            pageSize: PAGE_SIZE,
+            onPageChange: setPage,
+          }}
+        />
+      )}
     </div>
   );
 }
