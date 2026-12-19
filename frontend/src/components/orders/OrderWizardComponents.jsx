@@ -91,10 +91,14 @@ export function ProductSelector({ products, cartItems, onAdd, onUpdateQuantity }
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="text-xs text-[#64748B] flex items-center gap-1.5 flex-wrap">
-                    <span>{product.category}</span>
-                    <span aria-hidden="true">·</span>
-                    <span>{product.unit}</span>
-                    <span aria-hidden="true">·</span>
+                    {product.sku && (
+                      <>
+                        <span className="font-numeric" dir="ltr">
+                          {product.sku}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                      </>
+                    )}
                     <span className="font-numeric text-[#19A995] font-medium">
                       {product.bv} BV
                     </span>
@@ -104,9 +108,11 @@ export function ProductSelector({ products, cartItems, onAdd, onUpdateQuantity }
                   </h3>
                 </div>
               </div>
-              <p className="text-xs text-[#64748B] mt-2.5 leading-relaxed">
-                {product.shortDescription}
-              </p>
+              {product.description && (
+                <p className="text-xs text-[#64748B] mt-2.5 leading-relaxed">
+                  {product.description}
+                </p>
+              )}
             </div>
 
             <div className="mt-4 pt-3.5 border-t border-[#E3E8F0] space-y-2.5">

@@ -50,6 +50,8 @@ urlpatterns = [
         include("CustomerContact.urls"),
     ),
 
+    path("api/products/", include("Product.urls")),
+
     path(
         "api/schema/",
         SpectacularAPIView.as_view(),

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   UserPlus,
@@ -10,9 +10,12 @@ import {
   AlertTriangle,
   MapPin,
   Phone,
+  RefreshCw,
 } from 'lucide-react';
 import PageHeader from '../../components/layout/PageHeader.jsx';
 import { SearchInput } from '../../components/forms/FormControls.jsx';
+import { EmptyState, LoadingState } from '../../components/common/FeedbackStates.jsx';
+import { AuthAlert } from '../../components/auth/AuthFormElements.jsx';
 import { MoneyDisplay, PaymentMethodCard } from '../../components/common/MoneyDisplay.jsx';
 import CustomerFormModal from '../../components/customers/CustomerFormModal.jsx';
 import {
@@ -22,8 +25,8 @@ import {
 } from '../../components/orders/OrderWizardComponents.jsx';
 import { useMemberApp } from '../../context/MemberAppContext.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
-import { orderService } from '../../services/memberServices.js';
 import { customerApiService } from '../../services/customerApiService.js';
+import { productApiService } from '../../services/productApiService.js';
 import {
   calculateOrderTotals,
   canMemberPayWithWallet,
@@ -56,16 +59,32 @@ export default function CreateOrderPage() {
   const [newCustomerModalOpen, setNewCustomerModalOpen] = useState(false);
 
   const [productSearch, setProductSearch] = useState('');
-  const [productCategory, setProductCategory] = useState('ALL');
+  const [products, setProducts] = useState([]);
+  const [productsLoading, setProductsLoading] = useState(true);
+  const [productsError, setProductsError] = useState('');
   const [cartItems, setCartItems] = useState([]);
   const [paymentMethod, setPaymentMethod] = useState(PAYMENT_METHODS.PUBLIC_MOCK_LINK);
   const [submittedOrder, setSubmittedOrder] = useState(null);
 
-  const products = useMemo(() => orderService.getProducts(), []);
-  const categories = useMemo(
-    () => ['ALL', ...Array.from(new Set(products.map((p) => p.category)))],
-    [products]
-  );
+  const loadProducts = useCallback(async () => {
+    setProductsLoading(true);
+    setProductsError('');
+    try {
+      const result = await productApiService.listAllProducts();
+      if (!result.ok) {
+        setProductsError(result.message || 'خطا در دریافت فهرست محصولات.');
+        setProducts([]);
+        return;
+      }
+      setProducts(result.results);
+    } finally {
+      setProductsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadProducts();
+  }, [loadProducts]);
 
   useEffect(() => {
     if (preselectedId && !selectedCustomerId && customers.some((c) => c.id === preselectedId)) {
@@ -114,13 +133,14 @@ export default function CreateOrderPage() {
 
   const filteredProducts = useMemo(() => {
     const q = productSearch.trim().toLowerCase();
-    return products.filter((p) => {
-      const matchesCat = productCategory === 'ALL' || p.category === productCategory;
-      const matchesQuery =
-        !q || p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q);
-      return matchesCat && matchesQuery;
-    });
-  }, [products, productCategory, productSearch]);
+    if (!q) return products;
+    return products.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        p.sku.toLowerCase().includes(q) ||
+        (p.description || '').toLowerCase().includes(q)
+    );
+  }, [products, productSearch]);
 
   const totals = useMemo(() => calculateOrderTotals(cartItems), [cartItems]);
   const settlementInfo = useMemo(
@@ -403,38 +423,57 @@ export default function CreateOrderPage() {
       {step === 2 && (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
           <div className="xl:col-span-8 space-y-4">
-            <div className="bg-white border border-[#E3E8F0] rounded-xl p-4 flex flex-col sm:flex-row sm:items-center gap-3">
+            <div className="bg-white border border-[#E3E8F0] rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <SearchInput
                 value={productSearch}
                 onChange={setProductSearch}
-                placeholder="جستجوی نام محصول یا کد کالا..."
+                placeholder="جستجوی نام محصول، کد کالا (SKU) یا توضیحات..."
                 ariaLabel="جستجوی محصولات"
                 className="flex-1"
               />
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-                {categories.map((cat) => (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => setProductCategory(cat)}
-                    className={`h-9 px-3 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
-                      productCategory === cat
-                        ? 'bg-[#152238] text-white'
-                        : 'bg-[#F5F7FB] text-[#64748B] hover:text-[#182230]'
-                    }`}
-                  >
-                    {cat === 'ALL' ? 'همه دسته‌ها' : cat}
-                  </button>
-                ))}
-              </div>
+              <span className="text-xs text-[#64748B] whitespace-nowrap">
+                <span className="font-numeric font-semibold text-[#182230]">
+                  {filteredProducts.length}
+                </span>{' '}
+                محصول فعال
+              </span>
             </div>
 
-            <ProductSelector
-              products={filteredProducts}
-              cartItems={cartItems}
-              onAdd={handleAddProduct}
-              onUpdateQuantity={handleUpdateQty}
-            />
+            {productsLoading ? (
+              <LoadingState rows={4} />
+            ) : productsError ? (
+              <div className="space-y-3">
+                <AuthAlert
+                  variant="error"
+                  title="خطا در دریافت محصولات"
+                  message={productsError}
+                />
+                <button
+                  type="button"
+                  onClick={loadProducts}
+                  className="h-9 px-4 rounded-lg bg-white border border-[#E3E8F0] hover:bg-[#F5F7FB] text-xs font-medium text-[#182230] inline-flex items-center gap-1.5"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>تلاش مجدد</span>
+                </button>
+              </div>
+            ) : filteredProducts.length === 0 ? (
+              <EmptyState
+                title="محصولی یافت نشد"
+                description={
+                  products.length === 0
+                    ? 'در حال حاضر محصول فعالی در سامانه ثبت نشده است.'
+                    : 'عبارت جستجو را تغییر دهید.'
+                }
+              />
+            ) : (
+              <ProductSelector
+                products={filteredProducts}
+                cartItems={cartItems}
+                onAdd={handleAddProduct}
+                onUpdateQuantity={handleUpdateQty}
+              />
+            )}
           </div>
 
           <div className="xl:col-span-4 xl:sticky xl:top-20">
