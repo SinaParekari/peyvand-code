@@ -400,6 +400,7 @@ def mark_order_delivered(
 
 
     return order
+
 @transaction.atomic
 def cancel_order(
     order: Order,
