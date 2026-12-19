@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { INITIAL_MEMBER_PROFILE, INITIAL_NOTIFICATIONS } from '../data/mock/memberData.js';
 import { INITIAL_CUSTOMERS, INITIAL_ORDERS } from '../data/mock/customersOrdersData.js';
 import {
@@ -13,8 +13,49 @@ import {
   payoutService,
   walletService,
 } from '../services/memberServices.js';
+import { authService } from '../services/authService.js';
+import { setAuthFailureHandler } from '../services/apiClient.js';
+import { USER_ROLES, evaluateMemberAccess } from '../utils/authValidators.js';
 
 const MemberAppContext = createContext(null);
+
+function formatPersianDate(isoDate) {
+  if (!isoDate) return '';
+  try {
+    return new Intl.DateTimeFormat('fa-IR', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date(isoDate));
+  } catch {
+    return '';
+  }
+}
+
+function mergeUserIntoProfile(prevProfile, user) {
+  if (!user) return prevProfile;
+  const mp = user.member_profile;
+  return {
+    ...prevProfile,
+    id: mp?.id ? String(mp.id) : user.id,
+    memberCode: mp?.referral_code || prevProfile.memberCode,
+    referralCode: mp?.referral_code || prevProfile.referralCode,
+    referralLink: mp?.referral_code
+      ? `${window.location.origin}/register?ref=${mp.referral_code}`
+      : prevProfile.referralLink,
+    username: user.phone || prevProfile.username,
+    firstName: user.first_name || '',
+    lastName: user.last_name || '',
+    fullName: user.fullName || prevProfile.fullName,
+    phone: user.phone || prevProfile.phone,
+    email: user.email || '',
+    city: user.city || '',
+    address: user.address || '',
+    accountStatus: mp?.membership_status || prevProfile.accountStatus,
+    registrationDate: formatPersianDate(mp?.created_at) || prevProfile.registrationDate,
+    role: user.role,
+  };
+}
 
 export function MemberAppProvider({ children }) {
   const [profile, setProfile] = useState(INITIAL_MEMBER_PROFILE);
@@ -25,7 +66,75 @@ export function MemberAppProvider({ children }) {
   const [transactions] = useState(INITIAL_WALLET_TRANSACTIONS);
   const [topUpRequests, setTopUpRequests] = useState(INITIAL_TOP_UP_REQUESTS);
   const [payoutRequests, setPayoutRequests] = useState(INITIAL_PAYOUT_REQUESTS);
-  const [loggedOut, setLoggedOut] = useState(false);
+  const [authUser, setAuthUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(() => authService.hasStoredSession());
+  const [loggedOut, setLoggedOut] = useState(() => !authService.hasStoredSession());
+
+  const applyAuthenticatedUser = useCallback((user) => {
+    setAuthUser(user);
+    setLoggedOut(!user);
+    if (user) {
+      setProfile((prev) => mergeUserIntoProfile(prev, user));
+    }
+  }, []);
+
+  const logout = useCallback(() => {
+    authService.logout();
+    setAuthUser(null);
+    setLoggedOut(true);
+    setProfile(INITIAL_MEMBER_PROFILE);
+  }, []);
+
+  const refreshCurrentUser = useCallback(async () => {
+    if (!authService.hasStoredSession()) {
+      setAuthUser(null);
+      setLoggedOut(true);
+      setAuthLoading(false);
+      return null;
+    }
+
+    try {
+      const user = await authService.getCurrentUser();
+      if (user?.role === USER_ROLES.MEMBER && user.member_profile) {
+        const access = evaluateMemberAccess({
+          approvalStatus: user.member_profile.approval_status,
+          membershipStatus: user.member_profile.membership_status,
+        });
+        if (!access.allowed) {
+          authService.logout();
+          setAuthUser(null);
+          setLoggedOut(true);
+          return null;
+        }
+      }
+      applyAuthenticatedUser(user);
+      return user;
+    } catch {
+      authService.logout();
+      setAuthUser(null);
+      setLoggedOut(true);
+      return null;
+    } finally {
+      setAuthLoading(false);
+    }
+  }, [applyAuthenticatedUser]);
+
+  useEffect(() => {
+    setAuthFailureHandler(() => {
+      setAuthUser(null);
+      setLoggedOut(true);
+      setProfile(INITIAL_MEMBER_PROFILE);
+    });
+    return () => setAuthFailureHandler(null);
+  }, []);
+
+  useEffect(() => {
+    if (authService.hasStoredSession()) {
+      refreshCurrentUser();
+    } else {
+      setAuthLoading(false);
+    }
+  }, [refreshCurrentUser]);
 
   const addCustomer = useCallback((payload) => {
     let created = null;
@@ -111,17 +220,44 @@ export function MemberAppProvider({ children }) {
     return created;
   }, []);
 
-  const updateProfile = useCallback((payload) => {
-    setProfile((prev) => ({
-      ...prev,
-      fullName: payload.fullName.trim(),
-      phone: payload.phone.replace(/\s+/g, ''),
-      email: (payload.email || '').trim(),
-      city: (payload.city || prev.city).trim(),
-      address: (payload.address || prev.address).trim(),
-      // Sponsor, username, memberCode, accountStatus remain strictly read-only
-    }));
-  }, []);
+  const updateProfile = useCallback(
+    async (payload) => {
+      const firstName = String(payload.firstName || '').trim();
+      const lastName = String(payload.lastName || '').trim();
+      const email = String(payload.email || '').trim();
+      const city = String(payload.city || '').trim();
+      const address = String(payload.address || '').trim();
+
+      const result = await authService.updateCurrentUser({
+        first_name: firstName,
+        last_name: lastName,
+        email,
+        city,
+        address,
+      });
+
+      if (!result.ok) {
+        return result;
+      }
+
+      const refreshed = await refreshCurrentUser();
+      if (!refreshed) {
+        const fullName = `${firstName} ${lastName}`.trim();
+        setProfile((prev) => ({
+          ...prev,
+          firstName,
+          lastName,
+          fullName: fullName || prev.fullName,
+          email,
+          city,
+          address,
+        }));
+      }
+
+      return { ok: true, data: result.data };
+    },
+    [refreshCurrentUser]
+  );
 
   const markAllNotificationsRead = useCallback(() => {
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
@@ -137,8 +273,14 @@ export function MemberAppProvider({ children }) {
       transactions,
       topUpRequests,
       payoutRequests,
+      authUser,
+      authLoading,
+      isAuthenticated: Boolean(authUser),
       loggedOut,
       setLoggedOut,
+      applyAuthenticatedUser,
+      refreshCurrentUser,
+      logout,
       addCustomer,
       updateCustomer,
       createOrder,
@@ -157,7 +299,12 @@ export function MemberAppProvider({ children }) {
       transactions,
       topUpRequests,
       payoutRequests,
+      authUser,
+      authLoading,
       loggedOut,
+      applyAuthenticatedUser,
+      refreshCurrentUser,
+      logout,
       addCustomer,
       updateCustomer,
       createOrder,

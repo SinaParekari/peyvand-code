@@ -28,8 +28,42 @@ export function getRoleDashboardRoute(role) {
   }
 }
 
+export function normalizeDigits(value) {
+  return String(value || '')
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+}
+
 export function normalizeAuthIdentifier(value) {
-  return String(value || '').trim().replace(/\s+/g, '');
+  return normalizeDigits(value).trim().replace(/[\s-]+/g, '');
+}
+
+export function isValidIranMobile(value) {
+  const cleaned = normalizeAuthIdentifier(value);
+  return /^(09\d{9}|\+989\d{9}|989\d{9})$/.test(cleaned);
+}
+
+/**
+ * Converts Iranian mobile input (09xxxxxxxxx, 989xxxxxxxxx, +989xxxxxxxxx)
+ * to E.164 (+989xxxxxxxxx) matching Django PhoneNumberField(region="IR").
+ */
+export function normalizeIranPhoneToE164(value) {
+  const cleaned = normalizeAuthIdentifier(value);
+  if (/^09\d{9}$/.test(cleaned)) {
+    return `+98${cleaned.slice(1)}`;
+  }
+  if (/^989\d{9}$/.test(cleaned)) {
+    return `+${cleaned}`;
+  }
+  return cleaned;
+}
+
+export function formatIranPhoneLocal(value) {
+  const cleaned = normalizeAuthIdentifier(value);
+  if (/^\+989\d{9}$/.test(cleaned)) {
+    return `0${cleaned.slice(3)}`;
+  }
+  return cleaned;
 }
 
 export function validateLoginForm(values) {
@@ -38,15 +72,13 @@ export function validateLoginForm(values) {
   const password = String(values.password || '');
 
   if (!identifier) {
-    errors.identifier = 'نام کاربری یا شماره موبایل خود را وارد کنید.';
-  } else if (identifier.length < 3) {
-    errors.identifier = 'نام کاربری یا شماره موبایل معتبر وارد کنید.';
+    errors.identifier = 'شماره موبایل خود را وارد کنید.';
+  } else if (!isValidIranMobile(identifier)) {
+    errors.identifier = 'شماره موبایل معتبر وارد کنید (مثال: 09123487612 یا +989123487612).';
   }
 
   if (!password) {
     errors.password = 'رمز عبور خود را وارد کنید.';
-  } else if (password.length < 6) {
-    errors.password = 'رمز عبور باید حداقل ۶ کاراکتر باشد.';
   }
 
   return errors;
@@ -58,7 +90,7 @@ export function validateForgotPasswordForm(values) {
 
   if (!phone) {
     errors.phone = 'شماره موبایل ثبت‌شده در حساب کاربری را وارد کنید.';
-  } else if (!/^09\d{9}$/.test(phone)) {
+  } else if (!isValidIranMobile(phone)) {
     errors.phone = 'شماره موبایل معتبر ۱۱ رقمی با پیشوند 09 وارد کنید (مثال: 09123487612).';
   }
 
@@ -257,7 +289,7 @@ export function validateMemberRegistrationForm(values) {
 
   if (!phone) {
     errors.phone = 'شماره موبایل خود را وارد کنید.';
-  } else if (!/^09\d{9}$/.test(phone)) {
+  } else if (!isValidIranMobile(phone)) {
     errors.phone = 'شماره موبایل معتبر ۱۱ رقمی با پیشوند 09 وارد کنید (مثال: 09123487612).';
   }
 

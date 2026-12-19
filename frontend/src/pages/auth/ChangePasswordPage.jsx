@@ -65,9 +65,13 @@ export default function ChangePasswordPage() {
       const result = await authService.changePassword({
         currentPassword: values.currentPassword,
         newPassword: values.newPassword,
+        confirmPassword: values.confirmPassword,
       });
 
       if (!result.ok) {
+        if (result.fieldErrors && Object.keys(result.fieldErrors).length > 0) {
+          setErrors(result.fieldErrors);
+        }
         setFeedback({
           variant: 'error',
           title: 'تغییر رمز عبور انجام نشد',

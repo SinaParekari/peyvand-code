@@ -6,7 +6,9 @@ import {
   USER_ROLES,
   evaluateMemberAccess,
   extractReferralCodeFromSearch,
+  formatIranPhoneLocal,
   getRoleDashboardRoute,
+  normalizeIranPhoneToE164,
   validateLoginForm,
   validateForgotPasswordForm,
   getPasswordRequirements,
@@ -14,7 +16,7 @@ import {
   validateAuthenticatedPasswordChange,
   validateMemberRegistrationForm,
 } from './authValidators.js';
-import { authService } from '../services/authService.js';
+import { parseApiError } from '../services/apiClient.js';
 
 test('role-based dashboard routing maps staff roles to staff dashboard and member to member dashboard', () => {
   assert.equal(getRoleDashboardRoute(USER_ROLES.SUPER_ADMIN), '/staff/dashboard');
@@ -23,13 +25,29 @@ test('role-based dashboard routing maps staff roles to staff dashboard and membe
   assert.equal(getRoleDashboardRoute(USER_ROLES.MEMBER), '/');
 });
 
-test('validateLoginForm catches empty or short inputs', () => {
+test('validateLoginForm validates Iranian mobile phone numbers and password', () => {
   const emptyErrs = validateLoginForm({ identifier: '', password: '' });
   assert.ok(emptyErrs.identifier);
   assert.ok(emptyErrs.password);
 
-  const ok = validateLoginForm({ identifier: 'sara.mohammadi', password: 'Password123' });
-  assert.deepEqual(ok, {});
+  const nonPhone = validateLoginForm({ identifier: 'sara.mohammadi', password: 'Password123' });
+  assert.ok(nonPhone.identifier);
+
+  const okLocal = validateLoginForm({ identifier: '09123487612', password: 'Password123' });
+  assert.deepEqual(okLocal, {});
+
+  const okE164 = validateLoginForm({ identifier: '+989123487612', password: 'Password123' });
+  assert.deepEqual(okE164, {});
+
+  const okPersianDigits = validateLoginForm({ identifier: '۰۹۱۲۳۴۸۷۶۱۲', password: 'Password123' });
+  assert.deepEqual(okPersianDigits, {});
+});
+
+test('phone normalization converts local, Persian, and E.164 Iranian mobiles consistently', () => {
+  assert.equal(normalizeIranPhoneToE164('09123487612'), '+989123487612');
+  assert.equal(normalizeIranPhoneToE164('۰۹۱۲ ۳۴۸ ۷۶۱۲'), '+989123487612');
+  assert.equal(normalizeIranPhoneToE164('+989123487612'), '+989123487612');
+  assert.equal(formatIranPhoneLocal('+989123487612'), '09123487612');
 });
 
 test('validateForgotPasswordForm validates Iranian mobile phone format', () => {
@@ -132,141 +150,29 @@ test('evaluateMemberAccess enforces exact Django ApprovalStatus and MembershipSt
   );
 });
 
-test('authService simulates role login and blocks PENDING, REJECTED, INACTIVE, and SUSPENDED members', async () => {
-  const memberRes = await authService.login(
-    { identifier: 'sara.mohammadi', password: 'Password123' },
-    { skipDelay: true }
-  );
-  assert.equal(memberRes.ok, true);
-  assert.equal(memberRes.redirectTo, '/');
-  assert.equal(memberRes.user.role, USER_ROLES.MEMBER);
-
-  const adminRes = await authService.login(
-    { identifier: '09121000001', password: 'Password123' },
-    { skipDelay: true }
-  );
-  assert.equal(adminRes.ok, true);
-  assert.equal(adminRes.redirectTo, '/staff/dashboard');
-  assert.equal(adminRes.user.role, USER_ROLES.SUPER_ADMIN);
-
-  const pendingRes = await authService.login(
-    { identifier: 'pending.member', password: 'Password123' },
-    { skipDelay: true }
-  );
-  assert.equal(pendingRes.ok, false);
-  assert.equal(pendingRes.code, 'APPROVAL_PENDING');
-  assert.equal(pendingRes.approvalStatus, APPROVAL_STATUS.PENDING);
-
-  const rejectedRes = await authService.login(
-    { identifier: 'rejected.member', password: 'Password123' },
-    { skipDelay: true }
-  );
-  assert.equal(rejectedRes.ok, false);
-  assert.equal(rejectedRes.code, 'APPROVAL_REJECTED');
-  assert.ok(rejectedRes.rejectionReason.length > 0);
-
-  const inactiveRes = await authService.login(
-    { identifier: 'inactive.member', password: 'Password123' },
-    { skipDelay: true }
-  );
-  assert.equal(inactiveRes.ok, false);
-  assert.equal(inactiveRes.code, 'MEMBERSHIP_INACTIVE');
-  assert.equal(inactiveRes.membershipStatus, MEMBERSHIP_STATUS.INACTIVE);
-
-  const suspendedRes = await authService.login(
-    { identifier: 'suspended.member', password: 'Password123' },
-    { skipDelay: true }
-  );
-  assert.equal(suspendedRes.ok, false);
-  assert.equal(suspendedRes.code, 'MEMBERSHIP_SUSPENDED');
-  assert.equal(suspendedRes.membershipStatus, MEMBERSHIP_STATUS.SUSPENDED);
-
-  const badRes = await authService.login(
-    { identifier: 'sara.mohammadi', password: 'WrongPassword' },
-    { skipDelay: true }
-  );
-  assert.equal(badRes.ok, false);
-  assert.equal(badRes.code, 'INVALID_CREDENTIALS');
-});
-
-test('authService simulates optional referral validation and registration with or without sponsor code', async () => {
-  const emptyRef = await authService.validateReferralCode('', { skipDelay: true });
-  assert.equal(emptyRef.ok, true);
-  assert.equal(emptyRef.empty, true);
-  assert.equal(emptyRef.referrer, null);
-
-  const invalidRef = await authService.validateReferralCode('NOPE999', { skipDelay: true });
-  assert.equal(invalidRef.ok, false);
-  assert.equal(invalidRef.code, 'REFERRAL_INVALID');
-
-  const validRef = await authService.validateReferralCode('abc12345', { skipDelay: true });
-  assert.equal(validRef.ok, true);
-  assert.equal(validRef.referrer.referralCode, 'ABC12345');
-
-  const regWithoutSponsor = await authService.registerMember(
-    {
-      firstName: 'آرمان',
-      lastName: 'نوری',
-      phone: '09127778899',
-      password: 'Password123',
-      referralCode: '',
+test('parseApiError translates DRF field errors and auth detail messages', () => {
+  const loginErr = parseApiError({
+    response: {
+      status: 401,
+      data: { detail: 'No active account found with the given credentials' },
     },
-    { skipDelay: true }
-  );
-  assert.equal(regWithoutSponsor.ok, true);
-  assert.equal(regWithoutSponsor.redirectTo, '/registration/pending');
-  assert.equal(regWithoutSponsor.registration.role, USER_ROLES.MEMBER);
-  assert.equal(regWithoutSponsor.registration.approvalStatus, APPROVAL_STATUS.PENDING);
-  assert.equal(regWithoutSponsor.registration.membershipStatus, MEMBERSHIP_STATUS.INACTIVE);
-  assert.equal(regWithoutSponsor.registration.referralCode, '');
+  });
+  assert.equal(loginErr.status, 401);
+  assert.ok(loginErr.message.includes('شماره موبایل'));
 
-  const dupPhone = await authService.registerMember(
+  const regErr = parseApiError(
     {
-      firstName: 'آرمان',
-      lastName: 'نوری',
-      phone: '09123487612',
-      password: 'Password123',
-      referralCode: 'ABC12345',
+      response: {
+        status: 400,
+        data: {
+          phone_number: ['This phone number is already registered.'],
+          referral_code: ['Invalid referral code.'],
+        },
+      },
     },
-    { skipDelay: true }
+    { phone_number: 'phone', referral_code: 'referralCode' }
   );
-  assert.equal(dupPhone.ok, false);
-  assert.equal(dupPhone.code, 'PHONE_ALREADY_EXISTS');
-
-  const regWithSponsor = await authService.registerMember(
-    {
-      firstName: 'آرمان',
-      lastName: 'نوری',
-      phone: '09127778899',
-      password: 'Password123',
-      referralCode: 'ABC12345',
-    },
-    { skipDelay: true }
-  );
-  assert.equal(regWithSponsor.ok, true);
-  assert.equal(regWithSponsor.redirectTo, '/registration/pending');
-  assert.equal(regWithSponsor.registration.referralCode, 'ABC12345');
-  assert.equal(regWithSponsor.registration.referrerName, 'سارا محمدی');
-});
-
-test('authService simulates password recovery, reset, and change password error/success', async () => {
-  const recovery = await authService.requestPasswordRecovery(
-    { phone: '09123487612' },
-    { skipDelay: true }
-  );
-  assert.equal(recovery.ok, true);
-  assert.equal(recovery.maskedPhone, '0912***612');
-
-  const wrongCurrent = await authService.changePassword(
-    { currentPassword: 'wrong', newPassword: 'NewPassword9' },
-    { skipDelay: true }
-  );
-  assert.equal(wrongCurrent.ok, false);
-  assert.equal(wrongCurrent.code, 'INVALID_CURRENT_PASSWORD');
-
-  const okChange = await authService.changePassword(
-    { currentPassword: 'Password123', newPassword: 'NewPassword9' },
-    { skipDelay: true }
-  );
-  assert.equal(okChange.ok, true);
+  assert.equal(regErr.status, 400);
+  assert.ok(regErr.fieldErrors.phone.includes('قبلاً'));
+  assert.ok(regErr.fieldErrors.referralCode.includes('کد معرف'));
 });

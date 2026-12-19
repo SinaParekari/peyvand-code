@@ -1,14 +1,22 @@
 import React from 'react';
-import { Link, useLocation } from 'react-router-dom';
-import { ArrowRight, LayoutDashboard, ShieldCheck } from 'lucide-react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { ArrowRight, LayoutDashboard, LogOut, ShieldCheck } from 'lucide-react';
 import AuthLayout from '../../layouts/AuthLayout.jsx';
+import { useMemberApp } from '../../context/MemberAppContext.jsx';
 import { ROLE_LABELS_FA, USER_ROLES } from '../../utils/authValidators.js';
 
 export default function StaffRedirectNoticePage() {
   const location = useLocation();
-  const authUser = location.state?.authUser;
+  const navigate = useNavigate();
+  const { authUser: contextUser, logout } = useMemberApp();
+  const authUser = location.state?.authUser || contextUser;
   const roleKey = authUser?.role || USER_ROLES.SUPER_ADMIN;
   const roleLabel = ROLE_LABELS_FA[roleKey] || roleKey;
+
+  const handleLogout = () => {
+    logout();
+    navigate('/login', { replace: true });
+  };
 
   return (
     <AuthLayout variant="centered">
@@ -45,12 +53,20 @@ export default function StaffRedirectNoticePage() {
       </p>
 
       <div className="mt-6 space-y-2.5">
-        <Link
-          to="/login"
+        <button
+          type="button"
+          onClick={handleLogout}
           className="w-full h-10 sm:h-11 px-4 rounded-lg bg-[#3867E8] hover:bg-[#2c55cc] text-white text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
         >
+          <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span>خروج و ورود با حساب کاربری دیگر</span>
+        </button>
+        <Link
+          to="/login"
+          className="w-full h-10 px-4 rounded-lg border border-[#E3E8F0] bg-white hover:bg-[#F5F7FB] text-sm font-medium text-[#182230] inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+        >
           <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
-          <span>ورود با حساب کاربری دیگر</span>
+          <span>بازگشت به صفحه ورود</span>
         </Link>
         <Link
           to="/"

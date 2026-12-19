@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Outlet, useNavigate } from 'react-router-dom';
+import { Navigate, Outlet, useNavigate } from 'react-router-dom';
+import { Loader2 } from 'lucide-react';
 import Sidebar, { MobileNavigation } from '../components/layout/Sidebar.jsx';
 import Topbar from '../components/layout/Topbar.jsx';
 import { ConfirmationDialog } from '../components/common/Modal.jsx';
@@ -8,14 +9,14 @@ import { useToast } from '../context/ToastContext.jsx';
 
 export default function MemberLayout() {
   const navigate = useNavigate();
-  const { profile, setLoggedOut } = useMemberApp();
+  const { profile, authLoading, isAuthenticated, logout } = useMemberApp();
   const { showToast } = useToast();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [logoutModalOpen, setLogoutModalOpen] = useState(false);
 
   const handleConfirmLogout = () => {
     setLogoutModalOpen(false);
-    setLoggedOut(true);
+    logout();
     showToast({
       title: 'خروج از پنل عضو انجام شد',
       description: 'نشست کاربری شما با موفقیت بسته شد.',
@@ -23,6 +24,21 @@ export default function MemberLayout() {
     });
     navigate('/login', { replace: true });
   };
+
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-[#F5F7FB] flex items-center justify-center p-6">
+        <div className="bg-white border border-[#E3E8F0] rounded-xl px-6 py-5 flex items-center gap-3 text-sm text-[#182230]">
+          <Loader2 className="w-5 h-5 animate-spin text-[#3867E8] shrink-0" aria-hidden="true" />
+          <span>در حال بررسی نشست کاربری...</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isAuthenticated) {
+    return <Navigate to="/login" replace />;
+  }
 
   return (
     <div className="min-h-screen bg-[#F5F7FB] flex">

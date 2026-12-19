@@ -143,10 +143,7 @@ export default function RegistrationStatusPage() {
 
     const membershipStatus = Object.values(MEMBERSHIP_STATUS).includes(queryMembership)
       ? queryMembership
-      : stateData.membershipStatus ||
-        (approvalStatus === APPROVAL_STATUS.APPROVED
-          ? MEMBERSHIP_STATUS.ACTIVE
-          : MEMBERSHIP_STATUS.INACTIVE);
+      : stateData.membershipStatus || MEMBERSHIP_STATUS.ACTIVE;
 
     return {
       fullName: stateData.fullName || '',

@@ -304,8 +304,8 @@ export default function Topbar({ onOpenMobileMenu, onLogout }) {
             <div className="absolute top-11 end-0 w-56 bg-white border border-[#E3E8F0] rounded-xl shadow-lg py-1.5 z-50">
               <div className="px-3.5 py-2.5 border-b border-[#E3E8F0]">
                 <p className="text-sm font-semibold text-[#182230] truncate">{profile.fullName}</p>
-                <p className="text-xs text-[#64748B] font-numeric mt-0.5" dir="ltr">
-                  @{profile.username}
+                <p className="text-xs text-[#64748B] font-numeric mt-0.5 text-end" dir="ltr">
+                  {profile.phone || profile.username}
                 </p>
               </div>
               <Link

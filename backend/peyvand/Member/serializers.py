@@ -145,6 +145,7 @@ class CurrentUserSerializer(serializers.ModelSerializer):
             "phone_number",
             "first_name",
             "last_name",
+            "email",
             "address",
             "city",
             "role",
