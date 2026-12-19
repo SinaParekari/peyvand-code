@@ -4,7 +4,7 @@ export const INITIAL_MEMBER_PROFILE = {
   username: 'sara.mohammadi',
   fullName: 'سارا محمدی',
   phone: '09123487612',
-  email: 'sara.mohammadi@example.ir',
+  email: '',
   city: 'تهران',
   province: 'تهران',
   address: 'تهران، سعادت‌آباد، بلوار فرهنگ، پلاک ۳۲، واحد ۴',

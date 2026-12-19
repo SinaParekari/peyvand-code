@@ -1,11 +1,18 @@
+from decimal import Decimal
+from django.db.models import Value
+
 from django.core.exceptions import PermissionDenied
 from django.contrib.auth import get_user_model
+from django.db.models.functions import Coalesce
+from rest_framework.exceptions import NotFound
+
+from Order.models import Order
 from .models import CustomerContact
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from Member.models import MemberProfile
-from django.db.models import Q
-
+from django.db.models import Q, Sum
+from django.db.models import Count
 
 User = get_user_model()
 
@@ -30,8 +37,11 @@ def get_member_customers(
         member__user=member,
     )
 
+    queryset = queryset.annotate(
+        orders_count=Count("orders")
+    )
+
     # Search
-    #TODO : i don't know if we need this or we should implement it in view , also we don't know which fields searchable
     if search:
         queryset = queryset.filter(
             Q(full_name__icontains=search)
@@ -67,7 +77,10 @@ def update_customer_contact(
         "full_name",
         "phone_number",
         "address",
+        "city",
         "postal_code",
+        "email",
+        "note",
     }
 
     # 3. Reject unsupported fields
@@ -103,7 +116,10 @@ def create_customer_contact(
         "full_name",
         "phone_number",
         "address",
+        "city",
         "postal_code",
+        "email",
+        "note",
     }
 
     invalid_fields = set(customer_data.keys()) - allowed_fields
@@ -134,3 +150,57 @@ def create_customer_contact(
     customer_contact.save()
 
     return customer_contact
+
+def get_member_customer_detail(
+    member: User,
+    customer_id: int,
+) -> CustomerContact:
+
+    paid_statuses = [
+        Order.Status.PAID,
+        Order.Status.PROCESSING,
+        Order.Status.SHIPPED,
+        Order.Status.DELIVERED,
+    ]
+
+    try:
+        customer = (
+            CustomerContact.objects
+            .filter(
+                member__user=member,
+                pk=customer_id,
+            )
+            .annotate(
+                total_orders=Count("orders", distinct=True),
+                total_purchase_value=Coalesce(
+                    Sum(
+                        "orders__total_retail_price",
+                        filter=Q(orders__status__in=paid_statuses),
+                    ),
+                    Value(Decimal("0.00")),
+                ),
+            )
+            .get()
+        )
+
+    except CustomerContact.DoesNotExist:
+        raise NotFound("Customer not found.")
+
+    return customer
+
+def get_member_customer_orders(
+    member: User,
+    customer_id: int,
+):
+    customer = CustomerContact.objects.filter(
+        pk=customer_id,
+        member__user=member,
+    ).first()
+
+    if customer is None:
+        raise NotFound("Customer not found.")
+
+    return Order.objects.filter(
+        customer=customer,
+        member__user=member,
+    ).order_by("-created_at")

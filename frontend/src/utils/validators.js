@@ -85,12 +85,11 @@ export function validatePasswordChange(values) {
 
 export function validateProfileForm(values) {
   const errors = {};
-  if (!String(values.fullName || '').trim() || String(values.fullName).trim().length < 3) {
-    errors.fullName = 'نام و نام خانوادگی معتبر وارد کنید.';
+  if (!String(values.firstName || '').trim() || String(values.firstName).trim().length < 2) {
+    errors.firstName = 'نام معتبر (حداقل ۲ کاراکتر) وارد کنید.';
   }
-  const phone = String(values.phone || '').replace(/\s+/g, '');
-  if (!/^09\d{9}$/.test(phone)) {
-    errors.phone = 'شماره موبایل معتبر ۱۱ رقمی وارد کنید.';
+  if (!String(values.lastName || '').trim() || String(values.lastName).trim().length < 2) {
+    errors.lastName = 'نام خانوادگی معتبر (حداقل ۲ کاراکتر) وارد کنید.';
   }
   if (values.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(values.email).trim())) {
     errors.email = 'آدرس ایمیل معتبر وارد کنید.';

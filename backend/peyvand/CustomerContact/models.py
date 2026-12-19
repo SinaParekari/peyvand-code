@@ -28,6 +28,16 @@ class CustomerContact(models.Model):
         ],
     )
 
+    city = models.CharField(max_length=100, blank=True, null=True)
+
+    email = models.EmailField(
+        blank=True,
+    )
+
+    note = models.TextField(
+        blank=True,
+    )
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

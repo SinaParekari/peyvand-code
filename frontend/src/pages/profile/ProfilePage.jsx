@@ -1,10 +1,12 @@
-import React, { useState } from 'react';
-import { Eye, EyeOff, Lock, Save, ShieldCheck, UserCheck } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Eye, EyeOff, Loader2, Lock, Save, ShieldCheck, UserCheck } from 'lucide-react';
 import PageHeader from '../../components/layout/PageHeader.jsx';
 import StatusBadge from '../../components/common/StatusBadge.jsx';
+import { AuthAlert } from '../../components/auth/AuthFormElements.jsx';
 import { FormInput, FormTextarea } from '../../components/forms/FormControls.jsx';
 import { useMemberApp } from '../../context/MemberAppContext.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
+import { authService } from '../../services/authService.js';
 import { validatePasswordChange, validateProfileForm } from '../../utils/validators.js';
 
 export default function ProfilePage() {
@@ -12,13 +14,15 @@ export default function ProfilePage() {
   const { showToast } = useToast();
 
   const [profileForm, setProfileForm] = useState({
-    fullName: profile.fullName,
-    phone: profile.phone,
+    firstName: profile.firstName || '',
+    lastName: profile.lastName || '',
     email: profile.email || '',
     city: profile.city || '',
     address: profile.address || '',
   });
   const [profileErrors, setProfileErrors] = useState({});
+  const [profileFeedback, setProfileFeedback] = useState(null);
+  const [profileLoading, setProfileLoading] = useState(false);
 
   const [pwForm, setPwForm] = useState({
     currentPassword: '',
@@ -26,42 +30,123 @@ export default function ProfilePage() {
     confirmPassword: '',
   });
   const [pwErrors, setPwErrors] = useState({});
+  const [pwFeedback, setPwFeedback] = useState(null);
+  const [pwLoading, setPwLoading] = useState(false);
   const [showPasswords, setShowPasswords] = useState({
     current: false,
     next: false,
     confirm: false,
   });
 
-  const handleProfileSave = (e) => {
+  useEffect(() => {
+    setProfileForm({
+      firstName: profile.firstName || '',
+      lastName: profile.lastName || '',
+      email: profile.email || '',
+      city: profile.city || '',
+      address: profile.address || '',
+    });
+  }, [profile]);
+
+  const handleProfileSave = async (e) => {
     e.preventDefault();
+    setProfileFeedback(null);
+
     const errs = validateProfileForm(profileForm);
     if (Object.keys(errs).length > 0) {
       setProfileErrors(errs);
       return;
     }
-    updateProfile(profileForm);
+
     setProfileErrors({});
-    showToast({
-      title: 'اطلاعات پروفایل ذخیره شد',
-      description: 'تغییرات اطلاعات شخصی مجاز شما با موفقیت به‌روزرسانی گردید.',
-      type: 'success',
-    });
+    setProfileLoading(true);
+    try {
+      const result = await updateProfile(profileForm);
+      if (!result.ok) {
+        const fieldMap = {
+          first_name: 'firstName',
+          last_name: 'lastName',
+          email: 'email',
+          city: 'city',
+          address: 'address',
+        };
+        const mappedErrors = {};
+        if (result.fieldErrors) {
+          Object.entries(result.fieldErrors).forEach(([key, value]) => {
+            mappedErrors[fieldMap[key] || key] = value;
+          });
+        }
+        if (Object.keys(mappedErrors).length > 0) {
+          setProfileErrors(mappedErrors);
+        }
+        setProfileFeedback({
+          variant: 'error',
+          title: 'به‌روزرسانی پروفایل انجام نشد',
+          message: result.message,
+        });
+        return;
+      }
+
+      setProfileFeedback({
+        variant: 'success',
+        title: 'اطلاعات پروفایل ذخیره شد',
+        message: 'تغییرات اطلاعات شخصی شما با موفقیت در سرور ثبت گردید.',
+      });
+      showToast({
+        title: 'اطلاعات پروفایل ذخیره شد',
+        description: 'تغییرات اطلاعات شخصی مجاز شما با موفقیت به‌روزرسانی گردید.',
+        type: 'success',
+      });
+    } finally {
+      setProfileLoading(false);
+    }
   };
 
-  const handlePasswordSave = (e) => {
+  const handlePasswordSave = async (e) => {
     e.preventDefault();
+    setPwFeedback(null);
+
     const errs = validatePasswordChange(pwForm);
     if (Object.keys(errs).length > 0) {
       setPwErrors(errs);
       return;
     }
-    setPwForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+
     setPwErrors({});
-    showToast({
-      title: 'درخواست تغییر رمز عبور ثبت شد',
-      description: 'رمز عبور جدید در نسخه متصل به سرور Django جایگزین خواهد شد.',
-      type: 'success',
-    });
+    setPwLoading(true);
+    try {
+      const result = await authService.changePassword({
+        currentPassword: pwForm.currentPassword,
+        newPassword: pwForm.newPassword,
+        confirmPassword: pwForm.confirmPassword,
+      });
+
+      if (!result.ok) {
+        if (result.fieldErrors && Object.keys(result.fieldErrors).length > 0) {
+          setPwErrors(result.fieldErrors);
+        }
+        setPwFeedback({
+          variant: 'error',
+          title: 'تغییر رمز عبور انجام نشد',
+          message: result.message,
+        });
+        return;
+      }
+
+      setPwForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+      setPwFeedback({
+        variant: 'success',
+        title: 'رمز عبور با موفقیت تغییر یافت',
+        message: result.message,
+      });
+      showToast({
+        title: 'تغییر رمز عبور انجام شد',
+        description: result.message,
+        type: 'success',
+      });
+    } finally {
+      setPwLoading(false);
+    }
   };
 
   return (
@@ -85,76 +170,131 @@ export default function ProfilePage() {
           </div>
 
           <form onSubmit={handleProfileSave} className="space-y-4" noValidate>
+            {profileFeedback && (
+              <AuthAlert
+                variant={profileFeedback.variant}
+                title={profileFeedback.title}
+                message={profileFeedback.message}
+              />
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormInput
-                id="profile-username"
-                label="نام کاربری (غیرقابل ویرایش)"
+                id="profile-phone"
+                label="شماره موبایل (غیرقابل ویرایش)"
                 dir="ltr"
-                value={profile.username}
+                value={profile.phone || ''}
                 disabled
               />
               <FormInput
                 id="profile-memberCode"
-                label="کد عضویت سازمانی"
+                label="کد عضویت / معرف"
                 dir="ltr"
-                value={profile.memberCode}
+                value={profile.memberCode || ''}
                 disabled
               />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormInput
-                id="profile-fullName"
-                label="نام و نام خانوادگی"
+                id="profile-firstName"
+                name="first_name"
+                label="نام"
                 required
-                value={profileForm.fullName}
-                onChange={(e) => setProfileForm((p) => ({ ...p, fullName: e.target.value }))}
-                error={profileErrors.fullName}
+                value={profileForm.firstName}
+                onChange={(e) => {
+                  setProfileForm((p) => ({ ...p, firstName: e.target.value }));
+                  if (profileErrors.firstName) {
+                    setProfileErrors((prev) => ({ ...prev, firstName: undefined }));
+                  }
+                  if (profileFeedback) setProfileFeedback(null);
+                }}
+                error={profileErrors.firstName}
+                disabled={profileLoading}
               />
               <FormInput
-                id="profile-phone"
-                label="شماره موبایل"
+                id="profile-lastName"
+                name="last_name"
+                label="نام خانوادگی"
                 required
-                dir="ltr"
-                value={profileForm.phone}
-                onChange={(e) => setProfileForm((p) => ({ ...p, phone: e.target.value }))}
-                error={profileErrors.phone}
+                value={profileForm.lastName}
+                onChange={(e) => {
+                  setProfileForm((p) => ({ ...p, lastName: e.target.value }));
+                  if (profileErrors.lastName) {
+                    setProfileErrors((prev) => ({ ...prev, lastName: undefined }));
+                  }
+                  if (profileFeedback) setProfileFeedback(null);
+                }}
+                error={profileErrors.lastName}
+                disabled={profileLoading}
               />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormInput
                 id="profile-email"
+                name="email"
                 label="ایمیل"
                 type="email"
                 dir="ltr"
+                placeholder="name@example.com"
                 value={profileForm.email}
-                onChange={(e) => setProfileForm((p) => ({ ...p, email: e.target.value }))}
+                onChange={(e) => {
+                  setProfileForm((p) => ({ ...p, email: e.target.value }));
+                  if (profileErrors.email) {
+                    setProfileErrors((prev) => ({ ...prev, email: undefined }));
+                  }
+                  if (profileFeedback) setProfileFeedback(null);
+                }}
                 error={profileErrors.email}
+                disabled={profileLoading}
               />
               <FormInput
                 id="profile-city"
+                name="city"
                 label="شهر"
                 value={profileForm.city}
-                onChange={(e) => setProfileForm((p) => ({ ...p, city: e.target.value }))}
+                onChange={(e) => {
+                  setProfileForm((p) => ({ ...p, city: e.target.value }));
+                  if (profileErrors.city) {
+                    setProfileErrors((prev) => ({ ...prev, city: undefined }));
+                  }
+                  if (profileFeedback) setProfileFeedback(null);
+                }}
+                error={profileErrors.city}
+                disabled={profileLoading}
               />
             </div>
 
             <FormTextarea
               id="profile-address"
+              name="address"
               label="نشانی محل سکونت"
               rows={2}
               value={profileForm.address}
-              onChange={(e) => setProfileForm((p) => ({ ...p, address: e.target.value }))}
+              onChange={(e) => {
+                setProfileForm((p) => ({ ...p, address: e.target.value }));
+                if (profileErrors.address) {
+                  setProfileErrors((prev) => ({ ...prev, address: undefined }));
+                }
+                if (profileFeedback) setProfileFeedback(null);
+              }}
+              error={profileErrors.address}
+              disabled={profileLoading}
             />
 
             <div className="pt-2 flex justify-end">
               <button
                 type="submit"
-                className="h-10 px-5 rounded-lg bg-[#3867E8] hover:bg-[#2c55cc] text-white text-sm font-medium inline-flex items-center gap-2 transition-colors"
+                disabled={profileLoading}
+                className="h-10 px-5 rounded-lg bg-[#3867E8] hover:bg-[#2c55cc] disabled:opacity-60 text-white text-sm font-medium inline-flex items-center gap-2 transition-colors"
               >
-                <Save className="w-4 h-4" />
-                <span>به‌روزرسانی پروفایل</span>
+                {profileLoading ? (
+                  <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
+                ) : (
+                  <Save className="w-4 h-4" aria-hidden="true" />
+                )}
+                <span>{profileLoading ? 'در حال ذخیره...' : 'به‌روزرسانی پروفایل'}</span>
               </button>
             </div>
           </form>
@@ -210,15 +350,29 @@ export default function ProfilePage() {
             </div>
 
             <form onSubmit={handlePasswordSave} className="space-y-4" noValidate>
+              {pwFeedback && (
+                <AuthAlert
+                  variant={pwFeedback.variant}
+                  title={pwFeedback.title}
+                  message={pwFeedback.message}
+                />
+              )}
+
               <FormInput
                 id="pw-current"
                 label="رمز عبور فعلی"
                 required
                 dir="ltr"
+                autoComplete="current-password"
                 type={showPasswords.current ? 'text' : 'password'}
                 value={pwForm.currentPassword}
-                onChange={(e) => setPwForm((p) => ({ ...p, currentPassword: e.target.value }))}
+                onChange={(e) => {
+                  setPwForm((p) => ({ ...p, currentPassword: e.target.value }));
+                  if (pwErrors.currentPassword) setPwErrors((prev) => ({ ...prev, currentPassword: undefined }));
+                  if (pwFeedback) setPwFeedback(null);
+                }}
                 error={pwErrors.currentPassword}
+                disabled={pwLoading}
                 endAdornment={
                   <button
                     type="button"
@@ -236,10 +390,16 @@ export default function ProfilePage() {
                 label="رمز عبور جدید"
                 required
                 dir="ltr"
+                autoComplete="new-password"
                 type={showPasswords.next ? 'text' : 'password'}
                 value={pwForm.newPassword}
-                onChange={(e) => setPwForm((p) => ({ ...p, newPassword: e.target.value }))}
+                onChange={(e) => {
+                  setPwForm((p) => ({ ...p, newPassword: e.target.value }));
+                  if (pwErrors.newPassword) setPwErrors((prev) => ({ ...prev, newPassword: undefined }));
+                  if (pwFeedback) setPwFeedback(null);
+                }}
                 error={pwErrors.newPassword}
+                disabled={pwLoading}
                 hint="حداقل ۸ کاراکتر شامل حروف انگلیسی و عدد"
                 endAdornment={
                   <button
@@ -258,10 +418,16 @@ export default function ProfilePage() {
                 label="تکرار رمز عبور جدید"
                 required
                 dir="ltr"
+                autoComplete="new-password"
                 type={showPasswords.confirm ? 'text' : 'password'}
                 value={pwForm.confirmPassword}
-                onChange={(e) => setPwForm((p) => ({ ...p, confirmPassword: e.target.value }))}
+                onChange={(e) => {
+                  setPwForm((p) => ({ ...p, confirmPassword: e.target.value }));
+                  if (pwErrors.confirmPassword) setPwErrors((prev) => ({ ...prev, confirmPassword: undefined }));
+                  if (pwFeedback) setPwFeedback(null);
+                }}
                 error={pwErrors.confirmPassword}
+                disabled={pwLoading}
                 endAdornment={
                   <button
                     type="button"
@@ -276,9 +442,11 @@ export default function ProfilePage() {
 
               <button
                 type="submit"
-                className="w-full h-10 rounded-lg bg-[#152238] hover:bg-[#1e3152] text-white text-sm font-medium transition-colors"
+                disabled={pwLoading}
+                className="w-full h-10 rounded-lg bg-[#152238] hover:bg-[#1e3152] disabled:opacity-60 text-white text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors"
               >
-                ذخیره رمز عبور جدید
+                {pwLoading && <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />}
+                <span>{pwLoading ? 'در حال ذخیره رمز عبور...' : 'ذخیره رمز عبور جدید'}</span>
               </button>
             </form>
           </section>
