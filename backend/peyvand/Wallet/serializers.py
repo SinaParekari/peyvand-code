@@ -3,8 +3,9 @@ from decimal import Decimal
 
 from rest_framework import serializers
 
-from .models import Wallet, LedgerEntry
+from .models import Wallet, LedgerEntry, WalletTopUp
 
+from Payment.models import Payment
 
 class WalletSerializer(serializers.ModelSerializer):
     available_balance = serializers.SerializerMethodField()
@@ -42,3 +43,50 @@ class WalletTopUpCreateSerializer(serializers.Serializer):
         decimal_places=2,
         min_value=Decimal("0.01"),
     )
+
+class WalletTopUpListSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = WalletTopUp
+        fields = [
+            "id",
+            "reference_code",
+            "amount",
+            "status",
+            "created_at",
+            "paid_at",
+        ]
+        read_only_fields = fields
+
+class TopUpPaymentSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Payment
+        fields = [
+            "id",
+            "payment_method",
+            "payer_type",
+            "amount",
+            "status",
+            "provider",
+            "paid_at",
+            "failure_reason_code",
+            "failure_reason_message",
+            "created_at",
+        ]
+        read_only_fields = fields
+
+
+class WalletTopUpDetailSerializer(serializers.ModelSerializer):
+    payments = TopUpPaymentSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = WalletTopUp
+        fields = [
+            "id",
+            "reference_code",
+            "amount",
+            "status",
+            "created_at",
+            "paid_at",
+            "payments",
+        ]
+        read_only_fields = fields

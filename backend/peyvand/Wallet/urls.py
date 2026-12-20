@@ -5,7 +5,8 @@ from .views import (
     MyWalletView,
     WalletTransactionsView,
     ZibalCallbackView,
-    WalletTopUpCreateView,
+    WalletTopUpListCreateView,
+    WalletTopUpDetailView
 )
 
 urlpatterns = [
@@ -22,7 +23,13 @@ urlpatterns = [
     ),
     path(
         "topups/",
-        WalletTopUpCreateView.as_view(),
-        name="wallet-topup-create",
+        WalletTopUpListCreateView.as_view(),
+        name="wallet-topups",
+    ),
+
+    path(
+        "topups/<int:pk>/",
+        WalletTopUpDetailView.as_view(),
+        name="wallet-topup-detail",
     ),
 ]

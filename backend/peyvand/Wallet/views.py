@@ -1,11 +1,11 @@
-from rest_framework.generics import ListAPIView
+from rest_framework.generics import ListAPIView, RetrieveAPIView
 from rest_framework.views import APIView
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework import status
 
-from .models import LedgerEntry
-from .serializers import WalletSerializer, LedgerEntrySerializer
+from .models import LedgerEntry, WalletTopUp
+from .serializers import WalletSerializer, LedgerEntrySerializer, WalletTopUpListSerializer, WalletTopUpDetailSerializer
 from .services import get_member_wallet, fail_topup, fail_topup_immediately
 from CustomerContact.permissions import IsApprovedActiveMember
 
@@ -111,8 +111,17 @@ class ZibalCallbackView(APIView):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-class WalletTopUpCreateView(APIView):
+
+class WalletTopUpListCreateView(ListAPIView):
     permission_classes = [IsApprovedActiveMember]
+    serializer_class = WalletTopUpListSerializer
+
+    def get_queryset(self):
+        return (
+            WalletTopUp.objects
+            .filter(wallet__member__user=self.request.user)
+            .order_by("-created_at")
+        )
 
     def post(self, request):
         serializer = WalletTopUpCreateSerializer(data=request.data)
@@ -143,7 +152,6 @@ class WalletTopUpCreateView(APIView):
             )
 
         except PaymentInitiationError as exc:
-
             if not exc.uncertain:
                 mark_payment_failed(
                     payment=exc.payment,
@@ -172,3 +180,14 @@ class WalletTopUpCreateView(APIView):
                 {"detail": exc.messages},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+
+class WalletTopUpDetailView(RetrieveAPIView):
+    serializer_class = WalletTopUpDetailSerializer
+    permission_classes = [IsApprovedActiveMember]
+
+    def get_queryset(self):
+        return (
+            WalletTopUp.objects
+            .filter(wallet__member__user=self.request.user)
+            .prefetch_related("payments")
+        )
