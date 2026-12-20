@@ -172,7 +172,10 @@ AUTH_PASSWORD_VALIDATORS = [
 #GAYWAY
 ZIBAL_MERCHANT = env("ZIBAL_MERCHANT")
 
-
+ZIBAL_CALLBACK_URL = env(
+    "ZIBAL_CALLBACK_URL",
+    default="http://127.0.0.1:8000/api/wallet/payments/zibal/callback/",
+)
 # Internationalization
 # https://docs.djangoproject.com/en/6.1/topics/i18n/
 

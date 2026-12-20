@@ -506,6 +506,41 @@ def fail_topup(
 
     return wallet_top_up
 
+@transaction.atomic
+def fail_topup_immediately(
+    wallet_top_up: WalletTopUp,
+) -> WalletTopUp:
+
+    wallet_top_up = (
+        WalletTopUp.objects
+        .select_for_update()
+        .get(pk=wallet_top_up.pk)
+    )
+
+    if wallet_top_up.status != WalletTopUp.Status.PENDING:
+        raise ValidationError(
+            "Only pending top-ups can be failed."
+        )
+
+    if wallet_top_up.payments.filter(
+        status=Payment.Status.SUCCESS
+    ).exists():
+        raise ValidationError(
+            "Cannot fail a top-up with a successful payment."
+        )
+
+    if wallet_top_up.payments.filter(
+        status=Payment.Status.PENDING
+    ).exists():
+        raise ValidationError(
+            "Cannot fail a top-up with a pending payment."
+        )
+
+    wallet_top_up.status = WalletTopUp.Status.FAILED
+
+    wallet_top_up.save(update_fields=["status"])
+
+    return wallet_top_up
 #endregion
 
 

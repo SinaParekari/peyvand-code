@@ -1,3 +1,174 @@
-from django.shortcuts import render
+from rest_framework.generics import ListAPIView
+from rest_framework.views import APIView
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework import status
 
-# Create your views here.
+from .models import LedgerEntry
+from .serializers import WalletSerializer, LedgerEntrySerializer
+from .services import get_member_wallet, fail_topup, fail_topup_immediately
+from CustomerContact.permissions import IsApprovedActiveMember
+
+from rest_framework.permissions import AllowAny
+from rest_framework.exceptions import ValidationError
+
+from Payment.services import (
+    handle_payment_callback,
+    confirm_payment,
+)
+
+from django.conf import settings
+from django.core.exceptions import ValidationError as DjangoValidationError
+
+from rest_framework.exceptions import ValidationError as DRFValidationError
+
+from .serializers import WalletTopUpCreateSerializer
+from .services import create_topup_request
+
+from Payment.services import (
+    initiate_wallet_topup_payment,
+    PaymentInitiationError,
+    mark_payment_failed,
+)
+
+class MyWalletView(APIView):
+    permission_classes = [IsApprovedActiveMember]
+
+    def get(self, request):
+        wallet = get_member_wallet(
+            member=request.user.member_profile,
+            create_if_missing=False,
+        )
+
+        if wallet is None:
+            return Response(
+                {"detail": "Wallet not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        serializer = WalletSerializer(wallet)
+
+        return Response(serializer.data)
+
+
+class WalletTransactionsView(ListAPIView):
+    serializer_class = LedgerEntrySerializer
+    permission_classes = [IsApprovedActiveMember]
+
+    def get_queryset(self):
+        return (
+            LedgerEntry.objects
+            .filter(wallet__member__user=self.request.user)
+            .select_related("wallet")
+            .order_by("-created_at")
+        )
+
+class ZibalCallbackView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def get(self, request):
+        try:
+            result = handle_payment_callback(
+                gateway_name="ZIBAL",
+                payload=request.query_params.dict(),
+            )
+
+            if result["success"] and not result.get("already_processed"):
+                confirm_payment(
+                    payment=result["payment"],
+                    verification_result=result["verification_result"],
+                    actor=None,
+                )
+
+            return Response(
+                {
+                    "success": result["success"],
+                    "message": (
+                        "Payment successfully completed."
+                        if result["success"]
+                        else result.get(
+                            "message",
+                            "Payment was not successful.",
+                        )
+                    ),
+                },
+                status=status.HTTP_200_OK,
+            )
+
+        except ValidationError as exc:
+            return Response(
+                {"detail": exc.detail},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        except Exception:
+            return Response(
+                {
+                    "success": False,
+                    "message": "Payment verification could not be completed.",
+                },
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+class WalletTopUpCreateView(APIView):
+    permission_classes = [IsApprovedActiveMember]
+
+    def post(self, request):
+        serializer = WalletTopUpCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        try:
+            wallet_topup = create_topup_request(
+                member=request.user,
+                amount=serializer.validated_data["amount"],
+            )
+
+            result = initiate_wallet_topup_payment(
+                wallet_top_up=wallet_topup,
+                gateway="ZIBAL",
+                payer=request.user,
+                return_url=settings.ZIBAL_CALLBACK_URL,
+            )
+
+            return Response(
+                {
+                    "message": "Redirect to payment gateway.",
+                    "topup_id": wallet_topup.pk,
+                    "reference_code": str(wallet_topup.reference_code),
+                    "amount": str(wallet_topup.amount),
+                    "payment_url": result["payment_url"],
+                },
+                status=status.HTTP_201_CREATED,
+            )
+
+        except PaymentInitiationError as exc:
+
+            if not exc.uncertain:
+                mark_payment_failed(
+                    payment=exc.payment,
+                    reason_code="GATEWAY_REQUEST_FAILED",
+                    reason_message="Payment gateway rejected the request.",
+                    actor=request.user,
+                )
+
+                fail_topup_immediately(wallet_topup)
+
+            return Response(
+                {
+                    "success": False,
+                    "message": (
+                        "Payment status is being checked."
+                        if exc.uncertain
+                        else "Could not initiate payment."
+                    ),
+                    "topup_id": wallet_topup.pk,
+                },
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
+
+        except DjangoValidationError as exc:
+            return Response(
+                {"detail": exc.messages},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
