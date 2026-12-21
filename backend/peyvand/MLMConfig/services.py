@@ -63,6 +63,17 @@ class RankResult(TypedDict):
     evaluations: list[RankEvaluation]
 
 
+class CommissionResult(TypedDict, total=False):
+    member_id: int
+    cycle_id: int
+    period: str
+    commission_type: str
+    amount: Decimal
+    rank_snapshot: dict
+    calculation_details: dict
+    entry: CommissionEntry | None
+
+
 #region Helpers
 def _validate_non_negative_decimal(value, label: str) -> Decimal:
     if isinstance(value, bool):
@@ -869,4 +880,462 @@ def generate_matching_bonus_entry(
         rank_snapshot=frozen_rank_snapshot,
         calculation_details=frozen_details,
     )
+#endregion
+
+
+#region RankBonusEngine
+def _validate_rank_bonus_config(rank_bonus_config) -> list[dict]:
+    if not isinstance(rank_bonus_config, (list, tuple)):
+        raise ValidationError("rank_bonus_config must be a list or tuple of dictionaries.")
+
+    normalized = [_serialize_rank_config(item) for item in rank_bonus_config]
+    normalized.sort(key=lambda item: item["tier_order"])
+    return normalized
+
+
+def _find_matching_rank_bonus_tier(
+    rank_snapshot: dict,
+    rank_bonus_config: list[dict],
+) -> dict | None:
+    if not rank_snapshot:
+        return None
+
+    target_tier_order = rank_snapshot.get("tier_order")
+    target_name = str(rank_snapshot.get("name", "")).strip()
+
+    for tier in rank_bonus_config:
+        if (
+            target_tier_order is not None
+            and not isinstance(target_tier_order, bool)
+            and tier.get("tier_order") == target_tier_order
+        ):
+            if target_name and tier.get("name") and tier.get("name") != target_name:
+                return None
+            return tier
+
+    if target_name:
+        for tier in rank_bonus_config:
+            if tier.get("name") == target_name:
+                return tier
+
+    return None
+
+
+def get_rank_bonus_config(
+    config_snapshot: dict,
+) -> list[dict]:
+    """
+    Extract frozen rank bonus tier rules from a cycle's historical `config_snapshot`.
+
+    Never queries mutable live `RankTierConfig` rows.
+    """
+    if not isinstance(config_snapshot, dict):
+        raise ValidationError("config_snapshot must be a dictionary.")
+
+    raw_tiers = config_snapshot.get("rank_tiers")
+    if not isinstance(raw_tiers, list):
+        raise ValidationError(
+            "config_snapshot must contain a 'rank_tiers' list."
+        )
+
+    return _validate_rank_bonus_config(raw_tiers)
+
+
+def get_member_rank_bonus_data(
+    member_snapshot: MemberMonthlySnapshot,
+) -> dict:
+    """
+    Extract historical rank, PBV, GBV, and qualified frontline count from
+    a persisted `MemberMonthlySnapshot` for fixed rank bonus calculation.
+    """
+    data = get_rank_snapshot_data(member_snapshot)
+    return {
+        "snapshot_id": data["snapshot_id"],
+        "member_id": data["member_id"],
+        "cycle_id": data["cycle_id"],
+        "period": data["period"],
+        "cycle_status": data["cycle_status"],
+        "rank_snapshot": data["rank_snapshot"],
+        "rank_name": data["rank_name"],
+        "tier_order": data["tier_order"],
+        "personal_bv": data["personal_bv"],
+        "group_bv": data["group_bv"],
+        "qualified_frontline_count": data["qualified_frontline_count"],
+        "qualified": data["qualified"],
+        "unqualified_reason": data["unqualified_reason"],
+        "config_snapshot": data["config_snapshot"],
+    }
+
+
+def check_rank_bonus_eligibility(
+    member: MemberProfile,
+    cycle: MonthlyCommissionCycle,
+    rank_snapshot: dict,
+    rank_bonus_config: list[dict],
+    member_rank_bonus_data: dict | None = None,
+) -> bool:
+    """
+    Validate that `member` qualifies for a fixed monthly Rank Bonus in `cycle`.
+
+    Checks active status, rank snapshot presence, alignment with the cycle's
+    frozen `rank_bonus_config`, snapshot ownership/cycle, and all three
+    historical qualification thresholds (PBV, GBV, qualified frontline count).
+    """
+    member = _validate_member_profile(member, label="member")
+    cycle = _validate_cycle(cycle)
+
+    if not isinstance(rank_snapshot, dict):
+        raise ValidationError("rank_snapshot must be a dictionary.")
+
+    config_tiers = _validate_rank_bonus_config(rank_bonus_config)
+
+    if not _is_active_member(member):
+        return False
+
+    if not rank_snapshot:
+        return False
+
+    matched_tier = _find_matching_rank_bonus_tier(rank_snapshot, config_tiers)
+    if matched_tier is None:
+        return False
+
+    # Ensure rank snapshot bonus matches the cycle's frozen bonus rule if present.
+    if "rank_bonus_amount" in rank_snapshot and rank_snapshot["rank_bonus_amount"] is not None:
+        snap_bonus = _validate_non_negative_decimal(
+            rank_snapshot["rank_bonus_amount"],
+            "rank_snapshot.rank_bonus_amount",
+        )
+        cfg_bonus = _validate_non_negative_decimal(
+            matched_tier["rank_bonus_amount"],
+            "rank_bonus_config.rank_bonus_amount",
+        )
+        if snap_bonus != cfg_bonus:
+            return False
+
+    fixed_bonus = _validate_non_negative_decimal(
+        matched_tier["rank_bonus_amount"],
+        "rank_bonus_config.rank_bonus_amount",
+    )
+    if fixed_bonus <= Decimal("0.00"):
+        return False
+
+    # Resolve member snapshot data (avoiding extra query if caller already extracted it).
+    if member_rank_bonus_data is None:
+        snapshot = (
+            MemberMonthlySnapshot.objects
+            .filter(member=member, cycle=cycle)
+            .first()
+        )
+        if snapshot is None:
+            return False
+        data = get_member_rank_bonus_data(snapshot)
+    else:
+        if not isinstance(member_rank_bonus_data, dict):
+            raise ValidationError("member_rank_bonus_data must be a dictionary.")
+        data = member_rank_bonus_data
+
+    # Ensure snapshot belongs to this exact member and cycle.
+    if data.get("member_id") != member.pk or data.get("cycle_id") != cycle.pk:
+        return False
+
+    if not bool(data.get("qualified", False)):
+        return False
+
+    personal_bv = _validate_non_negative_decimal(
+        data.get("personal_bv", Decimal("0.00")),
+        "personal_bv",
+    )
+    group_bv = _validate_non_negative_decimal(
+        data.get("group_bv", Decimal("0.00")),
+        "group_bv",
+    )
+    frontline_count = _validate_non_negative_int(
+        data.get("qualified_frontline_count", 0),
+        "qualified_frontline_count",
+    )
+
+    required_pbv = _validate_non_negative_decimal(
+        matched_tier["required_pbv"],
+        "required_pbv",
+    )
+    required_group_bv = _validate_non_negative_decimal(
+        matched_tier["required_group_bv"],
+        "required_group_bv",
+    )
+    required_frontline = _validate_non_negative_int(
+        matched_tier["required_qualified_frontline"],
+        "required_qualified_frontline",
+    )
+
+    return (
+        personal_bv >= required_pbv
+        and group_bv >= required_group_bv
+        and frontline_count >= required_frontline
+    )
+
+
+def calculate_rank_bonus(
+    rank_snapshot: dict,
+    rank_bonus_config: list[dict],
+) -> Decimal:
+    """
+    Return the fixed monthly bonus amount for the achieved rank using `Decimal`.
+    Returns Decimal("0.00") when no eligible rank exists in `rank_bonus_config`.
+    """
+    if not isinstance(rank_snapshot, dict):
+        raise ValidationError("rank_snapshot must be a dictionary.")
+
+    config_tiers = _validate_rank_bonus_config(rank_bonus_config)
+    matched_tier = _find_matching_rank_bonus_tier(rank_snapshot, config_tiers)
+    if matched_tier is None:
+        return Decimal("0.00")
+
+    return _validate_non_negative_decimal(
+        matched_tier["rank_bonus_amount"],
+        "rank_bonus_amount",
+    )
+
+
+def build_rank_bonus_calculation_details(
+    rank_snapshot: dict,
+    member_rank_bonus_data: dict,
+    bonus_amount: Decimal,
+) -> dict:
+    """
+    Build a JSON-safe historical audit dictionary explaining the Rank Bonus.
+    """
+    if not isinstance(rank_snapshot, dict):
+        raise ValidationError("rank_snapshot must be a dictionary.")
+
+    if not isinstance(member_rank_bonus_data, dict):
+        raise ValidationError("member_rank_bonus_data must be a dictionary.")
+
+    fixed_bonus = _validate_non_negative_decimal(bonus_amount, "bonus_amount")
+    personal_bv = _validate_non_negative_decimal(
+        member_rank_bonus_data.get("personal_bv", Decimal("0.00")),
+        "personal_bv",
+    )
+    group_bv = _validate_non_negative_decimal(
+        member_rank_bonus_data.get("group_bv", Decimal("0.00")),
+        "group_bv",
+    )
+    frontline_count = _validate_non_negative_int(
+        member_rank_bonus_data.get("qualified_frontline_count", 0),
+        "qualified_frontline_count",
+    )
+    required_pbv = _validate_non_negative_decimal(
+        rank_snapshot.get("required_pbv", Decimal("0.00")),
+        "required_pbv",
+    )
+    required_group_bv = _validate_non_negative_decimal(
+        rank_snapshot.get("required_group_bv", Decimal("0.00")),
+        "required_group_bv",
+    )
+    required_frontline = _validate_non_negative_int(
+        rank_snapshot.get("required_qualified_frontline", 0),
+        "required_qualified_frontline",
+    )
+
+    return {
+        "calculation_type": "FIXED_MONTHLY_RANK_BONUS",
+        "achieved_rank": rank_snapshot.get("name") or None,
+        "tier_order": rank_snapshot.get("tier_order"),
+        "personal_bv": str(personal_bv),
+        "group_bv": str(group_bv),
+        "qualified_frontline_count": frontline_count,
+        "required_pbv": str(required_pbv),
+        "required_group_bv": str(required_group_bv),
+        "required_qualified_frontline": required_frontline,
+        "fixed_bonus_amount": str(fixed_bonus),
+    }
+
+
+@transaction.atomic
+def generate_rank_bonus_entry(
+    member: MemberProfile,
+    cycle: MonthlyCommissionCycle,
+    amount: Decimal,
+    calculation_details: dict,
+    rank_snapshot: dict,
+    actor=None,
+) -> CommissionEntry:
+    """
+    Create an idempotent `RANK_BONUS` CommissionEntry (status PENDING) using
+    `Commission.services.create_commission_entry`.
+
+    Does not populate order-, member-, level-, or rate-specific fields.
+    """
+    member = _validate_member_profile(member, label="member")
+    cycle = _validate_cycle(cycle)
+
+    if not isinstance(calculation_details, dict):
+        raise ValidationError("calculation_details must be a dictionary.")
+
+    if not isinstance(rank_snapshot, dict) or not rank_snapshot:
+        raise ValidationError("rank_snapshot must be a non-empty dictionary.")
+
+    bonus_amount = _validate_non_negative_decimal(amount, "amount")
+    if bonus_amount <= Decimal("0.00"):
+        raise ValidationError("Rank bonus amount must be greater than zero.")
+
+    frozen_rank_snapshot = copy.deepcopy(rank_snapshot)
+    frozen_details = copy.deepcopy(calculation_details)
+    if actor is not None and getattr(actor, "pk", None) is not None:
+        frozen_details.setdefault("actor_id", str(actor.pk))
+
+    return create_commission_entry(
+        member=member,
+        cycle=cycle,
+        commission_type=CommissionEntry.CommissionType.RANK_BONUS,
+        amount=bonus_amount,
+        calculation_base=None,
+        rate=None,
+        level=None,
+        source_member=None,
+        source_order=None,
+        rank_snapshot=frozen_rank_snapshot,
+        calculation_details=frozen_details,
+    )
+
+
+def calculate_member_rank_bonus(
+    member: MemberProfile,
+    cycle: MonthlyCommissionCycle,
+    member_snapshot: MemberMonthlySnapshot,
+    rank_bonus_config: list[dict],
+) -> CommissionResult | None:
+    """
+    Evaluate and calculate a single member's fixed monthly Rank Bonus for `cycle`.
+
+    Returns a `CommissionResult` dict without writing to the database, or `None`
+    when the member does not qualify.
+    """
+    member = _validate_member_profile(member, label="member")
+    cycle = _validate_cycle(cycle)
+    config_tiers = _validate_rank_bonus_config(rank_bonus_config)
+
+    member_data = get_member_rank_bonus_data(member_snapshot)
+    if member_data["member_id"] != member.pk or member_data["cycle_id"] != cycle.pk:
+        raise ValidationError(
+            "member_snapshot does not belong to the specified member and cycle."
+        )
+
+    rank_snapshot = member_data["rank_snapshot"]
+    eligible = check_rank_bonus_eligibility(
+        member=member,
+        cycle=cycle,
+        rank_snapshot=rank_snapshot,
+        rank_bonus_config=config_tiers,
+        member_rank_bonus_data=member_data,
+    )
+    if not eligible:
+        return None
+
+    bonus_amount = calculate_rank_bonus(
+        rank_snapshot=rank_snapshot,
+        rank_bonus_config=config_tiers,
+    )
+    if bonus_amount <= Decimal("0.00"):
+        return None
+
+    calculation_details = build_rank_bonus_calculation_details(
+        rank_snapshot=rank_snapshot,
+        member_rank_bonus_data=member_data,
+        bonus_amount=bonus_amount,
+    )
+
+    return {
+        "member_id": member.pk,
+        "cycle_id": cycle.pk,
+        "period": cycle.period,
+        "commission_type": CommissionEntry.CommissionType.RANK_BONUS,
+        "amount": bonus_amount,
+        "rank_snapshot": copy.deepcopy(rank_snapshot),
+        "calculation_details": calculation_details,
+        "entry": None,
+    }
+
+
+def calculate_cycle_rank_bonuses(
+    cycle: MonthlyCommissionCycle,
+    members: list[MemberProfile] | None = None,
+    dry_run: bool = False,
+    actor=None,
+) -> list[CommissionResult]:
+    """
+    Calculate (and optionally persist) fixed monthly Rank Bonuses for `cycle`.
+
+    When `dry_run=False`, `cycle.status` must be `PROCESSING` and entries are
+    saved idempotently inside a single atomic transaction.
+    """
+    cycle = _validate_cycle(cycle)
+    _validate_bool(dry_run, "dry_run")
+
+    if not dry_run and cycle.status != MonthlyCommissionCycle.Status.PROCESSING:
+        raise ValidationError(
+            "Rank bonus entries can only be generated while the cycle is PROCESSING."
+        )
+
+    rank_bonus_config = get_rank_bonus_config(cycle.config_snapshot)
+
+    snapshots_qs = (
+        MemberMonthlySnapshot.objects
+        .filter(cycle=cycle)
+        .select_related("member", "member__user", "cycle", "sponsor_snapshot")
+        .order_by("member_id")
+    )
+
+    if members is not None:
+        if not isinstance(members, (list, tuple, QuerySet)):
+            raise ValidationError("members must be a list, tuple, or QuerySet of MemberProfile.")
+        member_ids = []
+        for item in members:
+            validated_member = _validate_member_profile(item, label="member")
+            member_ids.append(validated_member.pk)
+        snapshots_qs = snapshots_qs.filter(member_id__in=member_ids)
+
+    snapshots = list(snapshots_qs)
+    results: list[CommissionResult] = []
+
+    if dry_run:
+        for snapshot in snapshots:
+            result = calculate_member_rank_bonus(
+                member=snapshot.member,
+                cycle=cycle,
+                member_snapshot=snapshot,
+                rank_bonus_config=rank_bonus_config,
+            )
+            if result is not None:
+                results.append(result)
+        return results
+
+    with transaction.atomic():
+        locked_cycle = MonthlyCommissionCycle.objects.select_for_update().get(pk=cycle.pk)
+        if locked_cycle.status != MonthlyCommissionCycle.Status.PROCESSING:
+            raise ValidationError(
+                "Rank bonus entries can only be generated while the cycle is PROCESSING."
+            )
+
+        for snapshot in snapshots:
+            result = calculate_member_rank_bonus(
+                member=snapshot.member,
+                cycle=locked_cycle,
+                member_snapshot=snapshot,
+                rank_bonus_config=rank_bonus_config,
+            )
+            if result is None:
+                continue
+
+            entry = generate_rank_bonus_entry(
+                member=snapshot.member,
+                cycle=locked_cycle,
+                amount=result["amount"],
+                calculation_details=result["calculation_details"],
+                rank_snapshot=result["rank_snapshot"],
+                actor=actor,
+            )
+            result["entry"] = entry
+            results.append(result)
+
+    return results
 #endregion
