@@ -1,0 +1,16 @@
+Django==6.1.4
+djangorestframework==3.18.3
+djangorestframework_simplejwt==5.5.1
+drf-spectacular==0.30.0
+django-cors-headers==4.9.0
+django-environ==0.14.0
+django-phonenumber-field==9.0.0
+phonenumbers==9.0.45
+psycopg==3.3.10
+psycopg-binary==3.3.10
+PyJWT==2.15.1
+PyYAML==6.0.5
+requests==2.34.2
+Faker==40.69.0
+gunicorn>=23.0,<25.0
+tzdata==2026.6

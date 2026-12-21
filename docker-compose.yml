@@ -1,0 +1,63 @@
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-peyvand}
+      POSTGRES_USER: ${DB_USER:-peyvand}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-peyvand_dev_password}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-peyvand} -d ${DB_NAME:-peyvand}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    ports:
+      - "${DB_EXPOSE_PORT:-5433}:5432"
+
+  backend:
+    build:
+      context: ./backend/peyvand
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SECRET_KEY: ${SECRET_KEY:-change-me-in-production}
+      DEBUG: ${DEBUG:-True}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1,backend}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
+      CSRF_TRUSTED_ORIGINS: ${CSRF_TRUSTED_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000,http://localhost:8000,http://127.0.0.1:8000}
+      DB_NAME: ${DB_NAME:-peyvand}
+      DB_USER: ${DB_USER:-peyvand}
+      DB_PASSWORD: ${DB_PASSWORD:-peyvand_dev_password}
+      DB_HOST: db
+      DB_PORT: 5432
+      ZIBAL_MERCHANT: ${ZIBAL_MERCHANT:-zibal}
+      ZIBAL_CALLBACK_URL: ${ZIBAL_CALLBACK_URL:-http://localhost:3000/api/wallet/payments/zibal/callback/}
+      ZIBAL_ORDER_CALLBACK_URL: ${ZIBAL_ORDER_CALLBACK_URL:-http://localhost:3000/api/orders/payments/zibal/callback/}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+    volumes:
+      - django_static:/app/staticfiles
+    ports:
+      - "8000:8000"
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api}
+    restart: unless-stopped
+    depends_on:
+      - backend
+    volumes:
+      - django_static:/app/staticfiles:ro
+    ports:
+      - "3000:80"
+
+volumes:
+  postgres_data:
+  django_static:
