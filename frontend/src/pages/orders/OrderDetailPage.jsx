@@ -2,12 +2,17 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   ArrowRight,
+  Check,
+  Copy,
   CreditCard,
+  ExternalLink,
   Hash,
+  Link2,
   Loader2,
   MapPin,
   Phone,
   RefreshCw,
+  Share2,
   ShieldAlert,
   Truck,
   XCircle,
@@ -43,6 +48,7 @@ export default function OrderDetailPage() {
   const [cancelSubmitting, setCancelSubmitting] = useState(false);
 
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
 
   const loadOrder = useCallback(async () => {
     setLoading(true);
@@ -129,6 +135,70 @@ export default function OrderDetailPage() {
   }
 
   const canCancel = CANCELLABLE_STATUSES.includes(order.status);
+  const isMockLinkOrder = order.paymentMethod === 'PUBLIC_MOCK_LINK';
+  const isPreviewLink = isMockLinkOrder && !order.paymentLink;
+  const paymentLink = isMockLinkOrder
+    ? order.paymentLink || `${window.location.origin}/pay/order-${order.id}`
+    : '';
+  const paymentPath = isMockLinkOrder
+    ? order.publicPaymentToken
+      ? `/pay/${order.publicPaymentToken}`
+      : `/pay/order-${order.id}`
+    : '';
+  const isPaymentLinkActive = isMockLinkOrder && order.status === 'PENDING';
+
+  const handleCopyPaymentLink = async () => {
+    if (!paymentLink) return;
+    try {
+      await navigator.clipboard.writeText(paymentLink);
+      setLinkCopied(true);
+      setTimeout(() => setLinkCopied(false), 2000);
+      showToast({
+        title: 'لینک پرداخت کپی شد',
+        description: 'می‌توانید این لینک را برای مشتری ارسال کنید.',
+        type: 'success',
+      });
+    } catch {
+      showToast({
+        title: 'لینک پرداخت مشتری',
+        description: paymentLink,
+        type: 'info',
+      });
+    }
+  };
+
+  const handleSharePaymentLink = async () => {
+    if (!paymentLink) return;
+    const shareText = `سلام ${order.customerName} عزیز،\nلینک پرداخت سفارش ${order.orderNumber} به مبلغ ${order.totalRetailPrice.toLocaleString('en-US')} تومان در پیوند:\n${paymentLink}`;
+
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: `پرداخت سفارش ${order.orderNumber}`,
+          text: shareText,
+          url: paymentLink,
+        });
+        return;
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+      }
+    }
+
+    try {
+      await navigator.clipboard.writeText(shareText);
+      showToast({
+        title: 'متن و لینک پرداخت کپی شد',
+        description: 'پیام آماده ارسال برای مشتری در کلیپ‌بورد ذخیره گردید.',
+        type: 'success',
+      });
+    } catch {
+      showToast({
+        title: 'پیام آماده ارسال',
+        description: paymentLink,
+        type: 'info',
+      });
+    }
+  };
 
   const handleOpenCancel = () => {
     setCancelReason('');
@@ -183,6 +253,20 @@ export default function OrderDetailPage() {
         subtitle={`تاریخ ثبت: ${order.createdAt} · مشتری: ${order.customerName}`}
         actions={
           <>
+            {isMockLinkOrder && (
+              <button
+                type="button"
+                onClick={handleCopyPaymentLink}
+                className="h-10 px-4 rounded-lg bg-[#3867E8] hover:bg-[#2c55cc] text-white text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap"
+              >
+                {linkCopied ? (
+                  <Check className="w-4 h-4 shrink-0" />
+                ) : (
+                  <Copy className="w-4 h-4 shrink-0" />
+                )}
+                <span>{linkCopied ? 'لینک کپی شد' : 'کپی لینک پرداخت'}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setPaymentModalOpen(true)}
@@ -204,6 +288,87 @@ export default function OrderDetailPage() {
           </>
         }
       />
+
+      {/* Public Customer Payment Link Card (shown when payment method is PUBLIC_MOCK_LINK) */}
+      {isMockLinkOrder && (
+        <section className="bg-white border border-[#3867E8]/25 rounded-xl p-5 space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-lg bg-[#3867E8]/10 text-[#3867E8] flex items-center justify-center shrink-0">
+                <Link2 className="w-4 h-4" />
+              </div>
+              <div>
+                <h2 className="text-sm font-semibold text-[#182230]">
+                  لینک پرداخت اختصاصی مشتری
+                </h2>
+                <p className="text-xs text-[#64748B] mt-0.5">
+                  {isPaymentLinkActive
+                    ? 'این لینک را برای مشتری ارسال کنید تا مبلغ خرده‌فروشی سفارش را مستقیماً پرداخت کند.'
+                    : order.status === 'CANCELLED' || order.status === 'FAILED'
+                      ? 'این سفارش بسته شده است و لینک پرداخت آن غیرفعال خواهد بود.'
+                      : 'این سفارش قبلاً پرداخت شده و لینک آن صرفاً جهت مشاهده رسید مشتری است.'}
+                </p>
+              </div>
+            </div>
+            <StatusBadge
+              status={isPaymentLinkActive ? 'AWAITING_PAYMENT' : order.status}
+              customLabel={
+                isPaymentLinkActive
+                  ? 'فعال و آماده ارسال'
+                  : order.status === 'CANCELLED' || order.status === 'FAILED'
+                    ? 'غیرفعال'
+                    : 'پرداخت‌شده'
+              }
+            />
+          </div>
+
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+            <input
+              type="text"
+              readOnly
+              dir="ltr"
+              value={paymentLink}
+              onFocus={(e) => e.target.select()}
+              aria-label="لینک پرداخت عمومی مشتری"
+              className="flex-1 h-10 px-3.5 rounded-lg bg-[#F5F7FB] border border-[#E3E8F0] text-xs font-numeric text-[#182230] focus:outline-none focus:border-[#3867E8]"
+            />
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleCopyPaymentLink}
+                className="flex-1 sm:flex-initial h-10 px-4 rounded-lg bg-[#3867E8] hover:bg-[#2c55cc] text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+              >
+                {linkCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{linkCopied ? 'کپی شد' : 'کپی لینک'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleSharePaymentLink}
+                className="flex-1 sm:flex-initial h-10 px-3.5 rounded-lg bg-white border border-[#E3E8F0] hover:bg-[#F5F7FB] text-[#182230] text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+              >
+                <Share2 className="w-3.5 h-3.5 text-[#19A995]" />
+                <span>ارسال</span>
+              </button>
+              <Link
+                to={paymentPath}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="h-10 px-3.5 rounded-lg bg-white border border-[#E3E8F0] hover:bg-[#F5F7FB] text-[#182230] text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                title="باز کردن صفحه پرداخت مشتری در تب جدید"
+              >
+                <ExternalLink className="w-3.5 h-3.5 text-[#3867E8]" />
+                <span className="hidden sm:inline">مشاهده</span>
+              </Link>
+            </div>
+          </div>
+
+          {isPreviewLink && (
+            <p className="text-[11px] text-[#64748B] leading-relaxed">
+              توجه: سرور هنوز فیلد <code className="ltr-inline">public_payment_token</code> را در پاسخ جزئیات سفارش برنگردانده است؛ این لینک فعلاً برای پیش‌نمایش رابط کاربری ساخته شده و پس از افزودن توکن توسط بک‌اند به‌صورت خودکار با لینک واقعی جایگزین می‌شود.
+            </p>
+          )}
+        </section>
+      )}
 
       {/* Order Top Metadata Strip */}
       <div className="bg-white border border-[#E3E8F0] rounded-xl p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -404,6 +569,27 @@ export default function OrderDetailPage() {
               {order.paidAt || 'هنوز پرداخت نشده'}
             </span>
           </div>
+          {isMockLinkOrder && (
+            <div className="pt-3 border-t border-[#E3E8F0] space-y-2">
+              <span className="text-xs text-[#64748B] block">لینک پرداخت عمومی مشتری</span>
+              <div className="flex items-center gap-2">
+                <code
+                  dir="ltr"
+                  className="flex-1 px-3 py-2 rounded-lg bg-[#F5F7FB] border border-[#E3E8F0] text-xs font-numeric text-[#182230] truncate"
+                >
+                  {paymentLink}
+                </code>
+                <button
+                  type="button"
+                  onClick={handleCopyPaymentLink}
+                  className="h-9 px-3 rounded-lg bg-[#3867E8] hover:bg-[#2c55cc] text-white text-xs font-medium inline-flex items-center gap-1 shrink-0"
+                >
+                  {linkCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{linkCopied ? 'کپی شد' : 'کپی'}</span>
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </Modal>
 

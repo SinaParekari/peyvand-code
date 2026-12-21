@@ -172,8 +172,16 @@ export function normalizeOrderListItem(item) {
 export function normalizeOrderDetail(item) {
   if (!item) return null;
   const base = normalizeOrderListItem(item);
+  const publicToken = item.public_payment_token || '';
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const paymentLink =
+    item.payment_link ||
+    (publicToken && origin ? `${origin}/pay/${publicToken}` : '');
+
   return {
     ...base,
+    publicPaymentToken: publicToken,
+    paymentLink,
     trackingCode: item.tracking_code || '',
     customerPhone: formatIranPhoneLocal(item.recipient_phone || ''),
     customerAddress: item.shipping_address || '',
