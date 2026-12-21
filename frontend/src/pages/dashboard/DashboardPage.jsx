@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Wallet,
@@ -25,7 +25,11 @@ import { EmptyState } from '../../components/common/FeedbackStates.jsx';
 import CustomerFormModal from '../../components/customers/CustomerFormModal.jsx';
 import { useMemberApp } from '../../context/MemberAppContext.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
-import { commissionService, networkService } from '../../services/memberServices.js';
+import { networkService } from '../../services/memberServices.js';
+import {
+  COMMISSION_STATUS_LABELS,
+  commissionApiService,
+} from '../../services/commissionApiService.js';
 import { MONTHLY_PERFORMANCE_SERIES } from '../../data/mock/financeNetworkData.js';
 import { countNetworkSubtree } from '../../utils/orderMath.js';
 import { formatNumber } from '../../utils/formatters.js';
@@ -120,7 +124,19 @@ export default function DashboardPage() {
 
   const networkTree = useMemo(() => networkService.getTree(), []);
   const rankData = useMemo(() => networkService.getRankData(), []);
-  const commissions = useMemo(() => commissionService.getCommissions(), []);
+  const [commissions, setCommissions] = useState([]);
+
+  useEffect(() => {
+    let active = true;
+    commissionApiService.listCommissions({ page: 1 }).then((res) => {
+      if (active && res.ok) {
+        setCommissions(res.results);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const networkStats = useMemo(() => countNetworkSubtree(networkTree), [networkTree]);
 
@@ -483,40 +499,52 @@ export default function DashboardPage() {
           )}
 
           {activityTab === 'commissions' && (
-            <div className="overflow-x-auto">
-              <table className="w-full text-start border-collapse">
-                <thead>
-                  <tr className="border-b border-[#E3E8F0] text-xs text-[#64748B]">
-                    <th className="pb-2.5 text-start font-semibold">شناسه</th>
-                    <th className="pb-2.5 text-start font-semibold">نوع پورسانت</th>
-                    <th className="pb-2.5 text-start font-semibold">دوره</th>
-                    <th className="pb-2.5 text-start font-semibold">مبلغ محاسبه‌شده</th>
-                    <th className="pb-2.5 text-start font-semibold">وضعیت واریز به کیف پول</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#E3E8F0] text-sm">
-                  {commissions.slice(0, 5).map((item) => (
-                    <tr
-                      key={item.id}
-                      onClick={() => navigate('/commissions')}
-                      className="hover:bg-[#F5F7FB] cursor-pointer"
-                    >
-                      <td className="py-3 font-numeric text-xs text-[#64748B]" dir="ltr">
-                        {item.id}
-                      </td>
-                      <td className="py-3 font-medium text-[#182230]">{item.typeLabel}</td>
-                      <td className="py-3 text-xs text-[#64748B]">{item.cycleLabel}</td>
-                      <td className="py-3">
-                        <MoneyDisplay amount={item.amount} size="sm" tone="royal" />
-                      </td>
-                      <td className="py-3">
-                        <StatusBadge status={item.walletCreditStatus} />
-                      </td>
+            commissions.length === 0 ? (
+              <EmptyState
+                title="هنوز پورسانتی ثبت نشده است"
+                description="پس از محاسبه چرخه‌های ماهانه، رکوردهای پورسانت شما اینجا نمایش داده می‌شوند."
+              />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-start border-collapse">
+                  <thead>
+                    <tr className="border-b border-[#E3E8F0] text-xs text-[#64748B]">
+                      <th className="pb-2.5 text-start font-semibold">شناسه</th>
+                      <th className="pb-2.5 text-start font-semibold">نوع پورسانت</th>
+                      <th className="pb-2.5 text-start font-semibold">دوره</th>
+                      <th className="pb-2.5 text-start font-semibold">مبلغ محاسبه‌شده</th>
+                      <th className="pb-2.5 text-start font-semibold">وضعیت</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-[#E3E8F0] text-sm">
+                    {commissions.slice(0, 5).map((item) => (
+                      <tr
+                        key={item.id}
+                        onClick={() => navigate('/commissions')}
+                        className="hover:bg-[#F5F7FB] cursor-pointer"
+                      >
+                        <td className="py-3 font-numeric text-xs text-[#64748B]" dir="ltr">
+                          #{item.id}
+                        </td>
+                        <td className="py-3 font-medium text-[#182230]">{item.typeLabel}</td>
+                        <td className="py-3 text-xs font-numeric text-[#64748B]" dir="ltr">
+                          {item.cycleLabel}
+                        </td>
+                        <td className="py-3">
+                          <MoneyDisplay amount={item.amount} size="sm" tone="royal" />
+                        </td>
+                        <td className="py-3">
+                          <StatusBadge
+                            status={item.status}
+                            customLabel={COMMISSION_STATUS_LABELS[item.status] || item.status}
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
           )}
 
           {activityTab === 'network' && (

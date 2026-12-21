@@ -1,20 +1,45 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Award, TrendingUp, BarChart3, History, Info } from 'lucide-react';
 import PageHeader from '../../components/layout/PageHeader.jsx';
 import StatCard from '../../components/common/StatCard.jsx';
 import DataTable from '../../components/tables/DataTable.jsx';
+import StatusBadge from '../../components/common/StatusBadge.jsx';
 import { networkService } from '../../services/memberServices.js';
+import { commissionApiService } from '../../services/commissionApiService.js';
 import { calculateRankProgress } from '../../utils/orderMath.js';
 import { formatNumber } from '../../utils/formatters.js';
 
 export default function RankPage() {
   const rankData = useMemo(() => networkService.getRankData(), []);
+  const [snapshots, setSnapshots] = useState([]);
+  const [snapshotsLoading, setSnapshotsLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    commissionApiService.listSnapshots({ page: 1 }).then((res) => {
+      if (!active) return;
+      if (res.ok) {
+        setSnapshots(res.results);
+      }
+      setSnapshotsLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const latestSnapshot = snapshots[0] || null;
+  const previousSnapshot = snapshots[1] || null;
 
   const historyColumns = [
     {
       key: 'cycleLabel',
       label: 'چرخه ماهانه',
-      render: (row) => <span className="font-semibold text-[#182230]">{row.cycleLabel}</span>,
+      render: (row) => (
+        <span className="font-semibold font-numeric text-[#182230]" dir="ltr">
+          {row.cycleLabel}
+        </span>
+      ),
     },
     {
       key: 'rankAchieved',
@@ -22,30 +47,46 @@ export default function RankPage() {
       render: (row) => <span className="font-medium text-[#3867E8]">{row.rankAchieved}</span>,
     },
     {
+      key: 'qualified',
+      label: 'واجد شرایط',
+      render: (row) => (
+        <StatusBadge
+          status={row.qualified ? 'ACTIVE' : 'INACTIVE'}
+          customLabel={row.qualified ? 'واجد شرایط' : 'غیرواجد شرایط'}
+        />
+      ),
+    },
+    {
       key: 'snapshotDate',
       label: 'تاریخ ثبت اسنپ‌شات',
       render: (row) => <span className="font-numeric text-xs text-[#64748B]">{row.snapshotDate}</span>,
     },
     {
-      key: 'pbv',
+      key: 'personalBv',
       label: 'حجم شخصی (PBV)',
       render: (row) => (
-        <span className="font-numeric font-medium text-[#182230]">{formatNumber(row.pbv)} BV</span>
-      ),
-    },
-    {
-      key: 'teamVolume',
-      label: 'حجم تیم (TV)',
-      render: (row) => (
-        <span className="font-numeric font-medium text-[#19A995]">
-          {formatNumber(row.teamVolume)} BV
+        <span className="font-numeric font-medium text-[#182230]">
+          {formatNumber(row.personalBv)} BV
         </span>
       ),
     },
     {
-      key: 'activeLegs',
-      label: 'شاخه‌های مستقیم فعال',
-      render: (row) => <span className="font-numeric text-[#182230]">{row.activeLegs} شاخه</span>,
+      key: 'groupBv',
+      label: 'حجم گروهی (GBV)',
+      render: (row) => (
+        <span className="font-numeric font-medium text-[#19A995]">
+          {formatNumber(row.groupBv)} BV
+        </span>
+      ),
+    },
+    {
+      key: 'qualifiedFrontlineCount',
+      label: 'خط اول واجد شرایط',
+      render: (row) => (
+        <span className="font-numeric text-[#182230]">
+          {row.qualifiedFrontlineCount} نفر
+        </span>
+      ),
     },
   ];
 
@@ -60,29 +101,51 @@ export default function RankPage() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
           label="رتبه فعلی شما"
-          value={rankData.currentRank.name}
-          subtext={`سطح ${rankData.currentRank.tierLevel} · تثبیت‌شده از ${rankData.currentRank.achievedSince}`}
+          value={latestSnapshot?.rankAchieved !== '—' && latestSnapshot?.rankAchieved ? latestSnapshot.rankAchieved : 'بدون رتبه'}
+          subtext={
+            latestSnapshot
+              ? `دوره ${latestSnapshot.cycleLabel} · ثبت‌شده در ${latestSnapshot.snapshotDate}`
+              : 'هنوز اسنپ‌شاتی ثبت نشده است'
+          }
           icon={Award}
           accent="navy"
         />
         <StatCard
-          label="رتبه دوره جاری"
-          value={rankData.currentPeriodRank.name}
-          subtext={rankData.currentPeriodRank.cycleLabel}
+          label="وضعیت احراز شرایط"
+          value={
+            latestSnapshot
+              ? latestSnapshot.qualified
+                ? 'واجد شرایط'
+                : 'غیرواجد شرایط'
+              : 'نامشخص'
+          }
+          subtext={latestSnapshot ? `دوره ${latestSnapshot.cycleLabel}` : 'در انتظار محاسبه چرخه'}
           icon={TrendingUp}
           accent="royal"
         />
         <StatCard
           label="حجم فروش شخصی دوره (PBV)"
-          value={<span className="font-numeric text-[#19A995]">{formatNumber(rankData.currentPeriodRank.pbv)} BV</span>}
-          subtext={`رتبه قبلی: ${rankData.previousRank.name}`}
+          value={
+            <span className="font-numeric text-[#19A995]">
+              {formatNumber(latestSnapshot?.personalBv ?? 0)} BV
+            </span>
+          }
+          subtext={
+            previousSnapshot
+              ? `دوره قبلی (${previousSnapshot.cycleLabel}): ${formatNumber(previousSnapshot.personalBv)} BV`
+              : 'اولین دوره ثبت‌شده'
+          }
           icon={BarChart3}
           accent="teal"
         />
         <StatCard
-          label="حجم فروش کل تیم (Team Volume)"
-          value={<span className="font-numeric">{formatNumber(rankData.currentPeriodRank.teamVolume)} BV</span>}
-          subtext={`${rankData.currentPeriodRank.activeDirectLegs} شاخه مستقیم فعال در دوره جاری`}
+          label="حجم فروش گروهی (Group BV)"
+          value={
+            <span className="font-numeric">
+              {formatNumber(latestSnapshot?.groupBv ?? 0)} BV
+            </span>
+          }
+          subtext={`${latestSnapshot?.qualifiedFrontlineCount ?? 0} خط اول واجد شرایط در دوره جاری`}
           icon={BarChart3}
           accent="success"
         />
@@ -172,7 +235,13 @@ export default function RankPage() {
           </span>
         </div>
 
-        <DataTable columns={historyColumns} data={rankData.historySnapshots} />
+        <DataTable
+          columns={historyColumns}
+          data={snapshots}
+          loading={snapshotsLoading}
+          emptyTitle="اسنپ‌شات ماهانه‌ای ثبت نشده است"
+          emptyDescription="پس از پردازش اولین چرخه ماهانه پورسانت، اسنپ‌شات رتبه و عملکرد شما اینجا نمایش داده می‌شود."
+        />
       </section>
     </div>
   );

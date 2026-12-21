@@ -1,56 +1,116 @@
-import React, { useMemo, useState } from 'react';
-import { Percent, Layers, Award, Info, Eye } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Award, Eye, Info, Layers, Loader2, Percent, RefreshCw } from 'lucide-react';
 import PageHeader from '../../components/layout/PageHeader.jsx';
 import StatCard from '../../components/common/StatCard.jsx';
 import DataTable from '../../components/tables/DataTable.jsx';
 import StatusBadge from '../../components/common/StatusBadge.jsx';
+import { AuthAlert } from '../../components/auth/AuthFormElements.jsx';
 import { MoneyDisplay } from '../../components/common/MoneyDisplay.jsx';
 import { Modal } from '../../components/common/Modal.jsx';
 import { FormSelect } from '../../components/forms/FormControls.jsx';
-import { commissionService } from '../../services/memberServices.js';
+import {
+  COMMISSION_STATUS_LABELS,
+  commissionApiService,
+  normalizeCommissionSummary,
+} from '../../services/commissionApiService.js';
+
+const PAGE_SIZE = 20;
 
 export default function CommissionsPage() {
-  const cycles = useMemo(() => commissionService.getCycles(), []);
-  const allCommissions = useMemo(() => commissionService.getCommissions(), []);
-
-  const [selectedCycle, setSelectedCycle] = useState(cycles[0]?.id || 'ALL');
+  const [cycles, setCycles] = useState([]);
+  const [selectedCycle, setSelectedCycle] = useState('ALL');
   const [selectedType, setSelectedType] = useState('ALL');
+  const [selectedStatus, setSelectedStatus] = useState('ALL');
+  const [page, setPage] = useState(1);
+
+  const [summary, setSummary] = useState(() => normalizeCommissionSummary(null));
+  const [summaryLoading, setSummaryLoading] = useState(true);
+
+  const [entries, setEntries] = useState([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState('');
+
   const [selectedEntry, setSelectedEntry] = useState(null);
+  const [detailLoading, setDetailLoading] = useState(false);
 
-  const cycleCommissions = useMemo(() => {
-    return allCommissions.filter((c) => {
-      if (selectedCycle !== 'ALL' && c.cycleId !== selectedCycle) return false;
-      return true;
-    });
-  }, [allCommissions, selectedCycle]);
+  const loadCycles = useCallback(async () => {
+    const res = await commissionApiService.listAllCycles();
+    if (res.ok) {
+      setCycles(res.results);
+    }
+  }, []);
 
-  const filteredCommissions = useMemo(() => {
-    return cycleCommissions.filter((c) => {
-      if (selectedType !== 'ALL' && c.type !== selectedType) return false;
-      return true;
-    });
-  }, [cycleCommissions, selectedType]);
+  const loadSummary = useCallback(async () => {
+    setSummaryLoading(true);
+    try {
+      const res = await commissionApiService.getSummary({ cycle: selectedCycle });
+      if (res.ok) {
+        setSummary(res.summary);
+      }
+    } finally {
+      setSummaryLoading(false);
+    }
+  }, [selectedCycle]);
 
-  const summary = useMemo(() => {
-    return cycleCommissions.reduce(
-      (acc, item) => {
-        acc.total += item.amount;
-        if (item.type === 'UNILEVEL') acc.unilevel += item.amount;
-        if (item.type === 'MATCHING_BONUS') acc.matching += item.amount;
-        if (item.type === 'LEADERSHIP_BONUS') acc.other += item.amount;
-        return acc;
-      },
-      { total: 0, unilevel: 0, matching: 0, other: 0 }
-    );
-  }, [cycleCommissions]);
+  const loadCommissions = useCallback(async () => {
+    setLoading(true);
+    setErrorMessage('');
+    try {
+      const res = await commissionApiService.listCommissions({
+        cycle: selectedCycle,
+        commissionType: selectedType,
+        status: selectedStatus,
+        page,
+      });
+      if (!res.ok) {
+        setErrorMessage(res.message || 'خطا در دریافت فهرست پورسانت‌ها.');
+        setEntries([]);
+        setTotalCount(0);
+        return;
+      }
+      setEntries(res.results);
+      setTotalCount(res.count);
+    } finally {
+      setLoading(false);
+    }
+  }, [page, selectedCycle, selectedStatus, selectedType]);
+
+  useEffect(() => {
+    loadCycles();
+  }, [loadCycles]);
+
+  useEffect(() => {
+    loadSummary();
+  }, [loadSummary]);
+
+  useEffect(() => {
+    loadCommissions();
+  }, [loadCommissions]);
+
+  const handleOpenDetail = async (row) => {
+    setSelectedEntry(row);
+    setDetailLoading(true);
+    try {
+      const res = await commissionApiService.getCommissionDetail(row.id);
+      if (res.ok && res.commission) {
+        setSelectedEntry(res.commission);
+      }
+    } finally {
+      setDetailLoading(false);
+    }
+  };
+
+  const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
 
   const columns = [
     {
       key: 'id',
-      label: 'شناسه رکورد',
+      label: 'شناسه',
       render: (row) => (
         <span className="font-numeric text-xs font-medium text-[#3867E8]" dir="ltr">
-          {row.id}
+          #{row.id}
         </span>
       ),
     },
@@ -68,13 +128,19 @@ export default function CommissionsPage() {
       key: 'sourceSummary',
       label: 'منبع محاسبه',
       render: (row) => (
-        <span className="text-xs text-[#64748B] max-w-xs block truncate">{row.sourceSummary}</span>
+        <span className="text-xs text-[#64748B] max-w-xs block truncate">
+          {row.sourceSummary}
+        </span>
       ),
     },
     {
       key: 'cycleLabel',
       label: 'دوره ماهانه',
-      render: (row) => <span className="text-xs text-[#182230]">{row.cycleLabel}</span>,
+      render: (row) => (
+        <span className="font-numeric text-xs text-[#182230]" dir="ltr">
+          {row.cycleLabel}
+        </span>
+      ),
     },
     {
       key: 'rankSnapshot',
@@ -84,12 +150,19 @@ export default function CommissionsPage() {
     {
       key: 'calculationDate',
       label: 'تاریخ محاسبه',
-      render: (row) => <span className="font-numeric text-xs text-[#64748B]">{row.calculationDate}</span>,
+      render: (row) => (
+        <span className="font-numeric text-xs text-[#64748B]">{row.calculationDate}</span>
+      ),
     },
     {
-      key: 'walletCreditStatus',
-      label: 'وضعیت تسویه کیف پول',
-      render: (row) => <StatusBadge status={row.walletCreditStatus} />,
+      key: 'status',
+      label: 'وضعیت',
+      render: (row) => (
+        <StatusBadge
+          status={row.status}
+          customLabel={COMMISSION_STATUS_LABELS[row.status] || row.status}
+        />
+      ),
     },
     {
       key: 'actions',
@@ -100,7 +173,7 @@ export default function CommissionsPage() {
           type="button"
           onClick={(e) => {
             e.stopPropagation();
-            setSelectedEntry(row);
+            handleOpenDetail(row);
           }}
           aria-label={`مشاهده جزئیات پورسانت ${row.id}`}
           className="h-8 px-2.5 rounded-md border border-[#E3E8F0] bg-white hover:bg-[#F5F7FB] text-xs font-medium text-[#182230] inline-flex items-center gap-1"
@@ -123,7 +196,7 @@ export default function CommissionsPage() {
       <div className="bg-white border border-[#3867E8]/25 rounded-xl p-4 flex items-start gap-3 text-xs text-[#182230] leading-relaxed">
         <Info className="w-4 h-4 text-[#3867E8] shrink-0 mt-0.5" />
         <span>
-          <strong>تمایز محاسبه پورسانت و تراکنش کیف پول:</strong> رکوردهای این صفحه نتیجه محاسبات پورسانت در هر چرخه ماهانه هستند و با تراکنش‌های واقعی کیف پول تفاوت دارند. واریز وجه به کیف پول پس از نهایی‌سازی چرخه به عنوان یک تراکنش مستقل در بخش «کیف پول من» ثبت می‌شود.
+          <strong>تمایز محاسبه پورسانت و تراکنش کیف پول:</strong> رکوردهای این صفحه نتیجه محاسبات پورسانت در هر چرخه ماهانه هستند و با تراکنش‌های واقعی کیف پول تفاوت دارند. واریز وجه به کیف پول پس از تأیید و تسویه به عنوان یک تراکنش مستقل در بخش «کیف پول من» ثبت می‌شود.
         </span>
       </div>
 
@@ -131,45 +204,72 @@ export default function CommissionsPage() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
           label="مجموع پورسانت دوره انتخاب‌شده"
-          value={<MoneyDisplay amount={summary.total} size="lg" />}
+          value={
+            summaryLoading ? (
+              <Loader2 className="w-5 h-5 animate-spin text-[#3867E8]" />
+            ) : (
+              <MoneyDisplay amount={summary.totalAmount} size="lg" />
+            )
+          }
           subtext={
             selectedCycle === 'ALL'
               ? 'مجموع تمام دوره‌های ثبت‌شده'
-              : cycles.find((c) => c.id === selectedCycle)?.label
+              : cycles.find((c) => c.id === selectedCycle)?.label || summary.period || ''
           }
           icon={Percent}
           accent="navy"
         />
         <StatCard
           label="پورسانت تک‌سطحی (Unilevel)"
-          value={<MoneyDisplay amount={summary.unilevel} size="lg" tone="royal" />}
-          subtext="محاسبه‌شده از فروش سطوح زیرمجموعه"
+          value={
+            summaryLoading ? (
+              <Loader2 className="w-5 h-5 animate-spin text-[#3867E8]" />
+            ) : (
+              <MoneyDisplay amount={summary.unilevel} size="lg" tone="royal" />
+            )
+          }
+          subtext="محاسبه‌شده از فروش سطوح ۱ تا ۳"
           icon={Layers}
           accent="royal"
         />
         <StatCard
           label="پاداش همتراز (Matching Bonus)"
-          value={<MoneyDisplay amount={summary.matching} size="lg" tone="teal" />}
+          value={
+            summaryLoading ? (
+              <Loader2 className="w-5 h-5 animate-spin text-[#19A995]" />
+            ) : (
+              <MoneyDisplay amount={summary.matching} size="lg" tone="teal" />
+            )
+          }
           subtext="درصد همتراز از پورسانت اعضای مستقیم"
           icon={Award}
           accent="teal"
         />
         <StatCard
-          label="سایر پاداش‌ها (راهبری تیم)"
-          value={<MoneyDisplay amount={summary.other} size="lg" tone="success" />}
-          subtext="پاداش حفظ تعادل شاخه‌های فعال"
+          label="پاداش رتبه (Rank Bonus)"
+          value={
+            summaryLoading ? (
+              <Loader2 className="w-5 h-5 animate-spin text-[#159B76]" />
+            ) : (
+              <MoneyDisplay amount={summary.rankBonus} size="lg" tone="success" />
+            )
+          }
+          subtext="پاداش کسب رتبه در چرخه ماهانه"
           icon={Award}
           accent="success"
         />
       </div>
 
       {/* Filters */}
-      <div className="bg-white border border-[#E3E8F0] rounded-xl p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 items-end">
+      <div className="bg-white border border-[#E3E8F0] rounded-xl p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
         <FormSelect
           id="commission-cycle"
           label="چرخه ماهانه"
           value={selectedCycle}
-          onChange={(e) => setSelectedCycle(e.target.value)}
+          onChange={(e) => {
+            setSelectedCycle(e.target.value);
+            setPage(1);
+          }}
           options={[
             { value: 'ALL', label: 'همه دوره‌ها' },
             ...cycles.map((c) => ({ value: c.id, label: c.label })),
@@ -179,37 +279,89 @@ export default function CommissionsPage() {
           id="commission-type"
           label="نوع پورسانت"
           value={selectedType}
-          onChange={(e) => setSelectedType(e.target.value)}
+          onChange={(e) => {
+            setSelectedType(e.target.value);
+            setPage(1);
+          }}
           options={[
             { value: 'ALL', label: 'همه انواع پورسانت' },
             { value: 'UNILEVEL', label: 'پورسانت تک‌سطحی (Unilevel)' },
             { value: 'MATCHING_BONUS', label: 'پاداش همتراز (Matching Bonus)' },
-            { value: 'LEADERSHIP_BONUS', label: 'پاداش راهبری تیم' },
+            { value: 'RANK_BONUS', label: 'پاداش رتبه (Rank Bonus)' },
           ]}
         />
-        <div className="text-xs text-[#64748B] sm:text-end pb-2">
-          تعداد رکوردهای نمایش‌داده‌شده:{' '}
-          <strong className="font-numeric text-[#182230]">{filteredCommissions.length}</strong>
+        <FormSelect
+          id="commission-status"
+          label="وضعیت"
+          value={selectedStatus}
+          onChange={(e) => {
+            setSelectedStatus(e.target.value);
+            setPage(1);
+          }}
+          options={[
+            { value: 'ALL', label: 'همه وضعیت‌ها' },
+            { value: 'PENDING', label: COMMISSION_STATUS_LABELS.PENDING },
+            { value: 'APPROVED', label: COMMISSION_STATUS_LABELS.APPROVED },
+            { value: 'PAID', label: COMMISSION_STATUS_LABELS.PAID },
+            { value: 'CANCELLED', label: COMMISSION_STATUS_LABELS.CANCELLED },
+          ]}
+        />
+        <div className="text-xs text-[#64748B] lg:text-end pb-2">
+          مجموع رکوردها:{' '}
+          <strong className="font-numeric text-[#182230]">{totalCount}</strong>
         </div>
       </div>
 
-      <DataTable
-        columns={columns}
-        data={filteredCommissions}
-        onRowClick={setSelectedEntry}
-        emptyTitle="رکورد پورسانتی در این فیلتر وجود ندارد"
-        emptyDescription="چرخه ماهانه یا نوع پورسانت دیگری را انتخاب کنید."
-      />
+      {errorMessage && !loading ? (
+        <div className="space-y-3">
+          <AuthAlert
+            variant="error"
+            title="خطا در دریافت پورسانت‌ها"
+            message={errorMessage}
+          />
+          <button
+            type="button"
+            onClick={loadCommissions}
+            className="h-9 px-4 rounded-lg bg-white border border-[#E3E8F0] hover:bg-[#F5F7FB] text-xs font-medium text-[#182230] inline-flex items-center gap-1.5"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>تلاش مجدد</span>
+          </button>
+        </div>
+      ) : (
+        <DataTable
+          columns={columns}
+          data={entries}
+          loading={loading}
+          onRowClick={handleOpenDetail}
+          emptyTitle="رکورد پورسانتی در این فیلتر وجود ندارد"
+          emptyDescription="چرخه ماهانه، نوع پورسانت یا وضعیت دیگری را انتخاب کنید."
+          pagination={{
+            currentPage: Math.min(page, totalPages),
+            totalPages,
+            totalItems: totalCount,
+            pageSize: PAGE_SIZE,
+            onPageChange: setPage,
+          }}
+        />
+      )}
 
       {/* Commission Detail Modal */}
       <Modal
         open={Boolean(selectedEntry)}
         onClose={() => setSelectedEntry(null)}
-        title={`جزئیات پورسانت ${selectedEntry?.id || ''}`}
+        title={`جزئیات پورسانت #${selectedEntry?.id || ''}`}
         subtitle={`دوره ماهانه: ${selectedEntry?.cycleLabel || ''}`}
       >
         {selectedEntry && (
           <div className="space-y-3 text-sm">
+            {detailLoading && (
+              <div className="flex items-center gap-2 text-xs text-[#64748B]">
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#3867E8]" />
+                <span>در حال بارگذاری جزئیات محاسبه...</span>
+              </div>
+            )}
+
             <div className="flex items-center justify-between py-2 border-b border-[#E3E8F0]">
               <span className="text-[#64748B]">نوع پورسانت</span>
               <span className="font-semibold text-[#182230]">{selectedEntry.typeLabel}</span>
@@ -218,20 +370,53 @@ export default function CommissionsPage() {
               <span className="text-[#64748B]">مبلغ محاسبه‌شده</span>
               <MoneyDisplay amount={selectedEntry.amount} size="md" tone="royal" />
             </div>
-            <div className="flex items-center justify-between py-2 border-b border-[#E3E8F0]">
-              <span className="text-[#64748B]">سطح اعمال‌شده</span>
-              <span className="font-numeric font-medium text-[#182230]">
-                سطح {selectedEntry.level}
-              </span>
-            </div>
+            {selectedEntry.level !== null && (
+              <div className="flex items-center justify-between py-2 border-b border-[#E3E8F0]">
+                <span className="text-[#64748B]">سطح اعمال‌شده</span>
+                <span className="font-numeric font-medium text-[#182230]">
+                  سطح {selectedEntry.level}
+                </span>
+              </div>
+            )}
+            {selectedEntry.calculationBase !== null && (
+              <div className="flex items-center justify-between py-2 border-b border-[#E3E8F0]">
+                <span className="text-[#64748B]">مبنای محاسبه</span>
+                <span className="font-numeric font-medium text-[#182230]">
+                  {selectedEntry.calculationBase.toLocaleString('en-US')}
+                </span>
+              </div>
+            )}
+            {selectedEntry.rate !== null && (
+              <div className="flex items-center justify-between py-2 border-b border-[#E3E8F0]">
+                <span className="text-[#64748B]">نرخ پورسانت</span>
+                <span className="font-numeric font-medium text-[#182230]">
+                  {(selectedEntry.rate * 100).toFixed(2)}%
+                </span>
+              </div>
+            )}
             <div className="flex items-center justify-between py-2 border-b border-[#E3E8F0]">
               <span className="text-[#64748B]">اسنپ‌شات رتبه در زمان محاسبه</span>
               <span className="font-medium text-[#182230]">{selectedEntry.rankSnapshot}</span>
             </div>
             <div className="flex items-center justify-between py-2 border-b border-[#E3E8F0]">
-              <span className="text-[#64748B]">وضعیت واریز به کیف پول</span>
-              <StatusBadge status={selectedEntry.walletCreditStatus} />
+              <span className="text-[#64748B]">وضعیت پورسانت</span>
+              <StatusBadge
+                status={selectedEntry.status}
+                customLabel={COMMISSION_STATUS_LABELS[selectedEntry.status] || selectedEntry.status}
+              />
             </div>
+            {selectedEntry.sourceOrderId && (
+              <div className="flex items-center justify-between py-2 border-b border-[#E3E8F0]">
+                <span className="text-[#64748B]">سفارش مبدأ</span>
+                <Link
+                  to={`/orders/${selectedEntry.sourceOrderId}`}
+                  className="font-numeric font-medium text-[#3867E8] hover:underline"
+                  dir="ltr"
+                >
+                  {selectedEntry.sourceOrderNumber || `#${selectedEntry.sourceOrderId}`}
+                </Link>
+              </div>
+            )}
             {selectedEntry.walletTxId && (
               <div className="flex items-center justify-between py-2 border-b border-[#E3E8F0]">
                 <span className="text-[#64748B]">شناسه تراکنش واریز در کیف پول</span>
@@ -241,10 +426,21 @@ export default function CommissionsPage() {
               </div>
             )}
             <div className="pt-2">
-              <span className="text-xs font-semibold text-[#64748B] block mb-1.5">منبع و شرح محاسبه</span>
+              <span className="text-xs font-semibold text-[#64748B] block mb-1.5">
+                منبع و شرح محاسبه
+              </span>
               <div className="p-3.5 rounded-lg bg-[#F5F7FB] border border-[#E3E8F0] space-y-1.5 text-xs text-[#182230] leading-relaxed">
                 <p className="font-medium">{selectedEntry.sourceSummary}</p>
-                <p className="text-[#64748B]">{selectedEntry.calculationDetails}</p>
+                {selectedEntry.calculationDetailsRaw &&
+                  typeof selectedEntry.calculationDetailsRaw === 'object' &&
+                  Object.keys(selectedEntry.calculationDetailsRaw).length > 0 && (
+                    <pre
+                      dir="ltr"
+                      className="text-[11px] font-numeric text-[#64748B] overflow-x-auto whitespace-pre-wrap pt-1"
+                    >
+                      {JSON.stringify(selectedEntry.calculationDetailsRaw, null, 2)}
+                    </pre>
+                  )}
               </div>
             </div>
           </div>
