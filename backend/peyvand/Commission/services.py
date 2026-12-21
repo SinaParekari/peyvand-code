@@ -1,10 +1,13 @@
+import calendar
 import copy
-from datetime import date
+import re
+from datetime import date, datetime, time
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 from django.core.exceptions import ValidationError
 from django.db import transaction, IntegrityError
-from django.db.models import QuerySet, Sum, Count
+from django.db.models import Q, QuerySet, Sum, Count
+from django.utils import timezone
 
 from Commission.models import MonthlyCommissionCycle, CommissionEntry
 from Member.models import MemberProfile
@@ -1522,4 +1525,559 @@ def calculate_cycle_commissions(
         )
         collected["dry_run"] = False
         return collected
+#endregion
+
+
+#region MonthlyCycleService
+PERIOD_REGEX = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+VALID_RETRY_STEPS = {"snapshots", "calculate", "finalize"}
+
+
+def _validate_period_string(period: str) -> str:
+    if not isinstance(period, str):
+        raise ValidationError("period must be a string in YYYY-MM format.")
+    cleaned = period.strip()
+    if not PERIOD_REGEX.match(cleaned):
+        raise ValidationError("period must be in YYYY-MM format.")
+    return cleaned
+
+
+def _validate_active_actor(actor, label: str = "actor") -> User:
+    if actor is None or getattr(actor, "pk", None) is None:
+        raise ValidationError(f"A valid {label} is required.")
+    if not getattr(actor, "is_active", False):
+        raise ValidationError(f"{label} must be an active user.")
+    return actor
+
+
+def _period_datetime_bounds(period: str) -> tuple[datetime, datetime]:
+    year_str, month_str = period.split("-")
+    year, month = int(year_str), int(month_str)
+    last_day = calendar.monthrange(year, month)[1]
+    tz = timezone.get_current_timezone()
+    start_dt = timezone.make_aware(datetime.combine(date(year, month, 1), time.min), tz)
+    end_dt = timezone.make_aware(datetime.combine(date(year, month, last_day), time.max), tz)
+    return start_dt, end_dt
+
+
+def _find_unassigned_eligible_orders_for_period(period: str) -> QuerySet[Order]:
+    start_dt, end_dt = _period_datetime_bounds(period)
+    return (
+        Order.objects
+        .filter(
+            commission_cycle__isnull=True,
+            status__in=DEFAULT_ELIGIBLE_ORDER_STATUSES,
+        )
+        .filter(
+            Q(delivered_at__range=(start_dt, end_dt))
+            | Q(delivered_at__isnull=True, shipped_at__range=(start_dt, end_dt))
+            | Q(
+                delivered_at__isnull=True,
+                shipped_at__isnull=True,
+                created_at__range=(start_dt, end_dt),
+            )
+        )
+        .order_by("created_at", "pk")
+    )
+
+
+@transaction.atomic
+def create_monthly_cycle(
+    period: str,
+    created_by,
+    config_snapshot: dict | None = None,
+) -> MonthlyCommissionCycle:
+    """
+    Create a new `PENDING` MonthlyCommissionCycle for `period` (`YYYY-MM`).
+
+    Note: `MonthlyCommissionCycle` stores `period` (YYYY-MM) instead of
+    separate `start_date`/`end_date` columns.
+    """
+    period = _validate_period_string(period)
+    created_by = _validate_active_actor(created_by, label="created_by")
+
+    if config_snapshot is None:
+        frozen_config = {}
+    else:
+        if not isinstance(config_snapshot, dict):
+            raise ValidationError("config_snapshot must be a dictionary.")
+        frozen_config = copy.deepcopy(config_snapshot)
+
+    if MonthlyCommissionCycle.objects.filter(period=period).exists():
+        raise ValidationError(f"A commission cycle for period '{period}' already exists.")
+
+    try:
+        return MonthlyCommissionCycle.objects.create(
+            period=period,
+            status=MonthlyCommissionCycle.Status.PENDING,
+            config_snapshot=frozen_config,
+            created_by=created_by,
+        )
+    except IntegrityError:
+        raise ValidationError(f"A commission cycle for period '{period}' already exists.")
+
+
+def validate_cycle(
+    cycle: MonthlyCommissionCycle,
+    allow_retry: bool = False,
+) -> bool:
+    """
+    Validate a cycle's state and configuration snapshot before execution.
+    """
+    cycle = _validate_cycle(cycle)
+    _validate_bool(allow_retry, "allow_retry")
+
+    if cycle.status == MonthlyCommissionCycle.Status.COMPLETED:
+        raise ValidationError(
+            "Completed commission cycles cannot be re-executed."
+        )
+
+    allowed_statuses = {
+        MonthlyCommissionCycle.Status.PENDING,
+        MonthlyCommissionCycle.Status.PROCESSING,
+    }
+    if allow_retry:
+        allowed_statuses.add(MonthlyCommissionCycle.Status.FAILED)
+
+    if cycle.status not in allowed_statuses:
+        raise ValidationError(
+            f"Cycle '{cycle.period}' in status '{cycle.status}' cannot be executed."
+        )
+
+    if cycle.status != MonthlyCommissionCycle.Status.PENDING and cycle.started_at is None:
+        raise ValidationError(
+            f"Cycle '{cycle.period}' has invalid state: started_at is missing."
+        )
+
+    if not isinstance(cycle.config_snapshot, dict):
+        raise ValidationError("Cycle config_snapshot must be a dictionary.")
+
+    return True
+
+
+@transaction.atomic
+def start_cycle(
+    cycle: MonthlyCommissionCycle,
+    actor,
+) -> MonthlyCommissionCycle:
+    """
+    Transition a `PENDING` cycle to `PROCESSING`, set `started_at`, and freeze
+    `config_snapshot` if not already populated.
+    """
+    from MLMConfig.services import build_cycle_config_snapshot
+
+    _validate_active_actor(actor, label="actor")
+    cycle = _validate_cycle(cycle)
+
+    locked_cycle = MonthlyCommissionCycle.objects.select_for_update().get(pk=cycle.pk)
+    if locked_cycle.status != MonthlyCommissionCycle.Status.PENDING:
+        raise ValidationError(
+            f"Only PENDING cycles can be started (current status: {locked_cycle.status})."
+        )
+
+    update_fields = ["status", "started_at"]
+    if not locked_cycle.config_snapshot:
+        locked_cycle.config_snapshot = build_cycle_config_snapshot(active_only=True)
+        update_fields.append("config_snapshot")
+
+    locked_cycle.status = MonthlyCommissionCycle.Status.PROCESSING
+    locked_cycle.started_at = timezone.now()
+    locked_cycle.save(update_fields=update_fields)
+
+    return locked_cycle
+
+
+def prepare_cycle_data(
+    cycle: MonthlyCommissionCycle,
+    capture_config: bool = True,
+) -> dict:
+    """
+    Prepare and return a `CycleContext` dictionary for engines.
+
+    When `capture_config=True` and the cycle has no frozen config yet,
+    captures the active `MLMSystemConfig` and `RankTierConfig` tiers atomically.
+    """
+    from MLMConfig.services import build_cycle_config_snapshot
+
+    cycle = _validate_cycle(cycle)
+    _validate_bool(capture_config, "capture_config")
+
+    if capture_config and cycle.status == MonthlyCommissionCycle.Status.COMPLETED:
+        raise ValidationError(
+            "Cannot capture config_snapshot for a COMPLETED cycle."
+        )
+
+    if capture_config and not cycle.config_snapshot:
+        with transaction.atomic():
+            locked_cycle = MonthlyCommissionCycle.objects.select_for_update().get(pk=cycle.pk)
+            if not locked_cycle.config_snapshot:
+                locked_cycle.config_snapshot = build_cycle_config_snapshot(active_only=True)
+                locked_cycle.save(update_fields=["config_snapshot"])
+            cycle = locked_cycle
+
+    assigned_orders = list(
+        Order.objects
+        .filter(
+            commission_cycle=cycle,
+            status__in=DEFAULT_ELIGIBLE_ORDER_STATUSES,
+        )
+        .select_related("member", "member__user")
+        .prefetch_related("items")
+        .order_by("created_at", "pk")
+    )
+    unassigned_orders = list(_find_unassigned_eligible_orders_for_period(cycle.period))
+
+    existing_snapshots = list(
+        MemberMonthlySnapshot.objects
+        .filter(cycle=cycle)
+        .select_related("member", "member__user", "cycle", "sponsor_snapshot")
+    )
+    existing_snapshots_by_member = {
+        snap.member_id: snap for snap in existing_snapshots
+    }
+
+    order_member_ids = {
+        order.member_id for order in assigned_orders
+    } | {
+        order.member_id for order in unassigned_orders
+    }
+    snapshot_member_ids = set(existing_snapshots_by_member.keys())
+
+    members = list(
+        MemberProfile.objects
+        .filter(
+            Q(
+                approval_status=MemberProfile.ApprovalStatus.APPROVED,
+                membership_status=MemberProfile.MembershipStatus.ACTIVE,
+                user__is_active=True,
+            )
+            | Q(pk__in=order_member_ids | snapshot_member_ids)
+        )
+        .select_related("user", "sponsor", "current_rank")
+        .order_by("tree_depth", "pk")
+    )
+
+    return {
+        "cycle_id": cycle.pk,
+        "period": cycle.period,
+        "config_snapshot": copy.deepcopy(cycle.config_snapshot),
+        "members": members,
+        "existing_snapshots_by_member": existing_snapshots_by_member,
+        "assigned_orders": assigned_orders,
+        "unassigned_eligible_orders": unassigned_orders,
+    }
+
+
+@transaction.atomic
+def generate_member_snapshots(
+    cycle: MonthlyCommissionCycle,
+    members: list[MemberProfile] | None = None,
+    cycle_context: dict | None = None,
+) -> list[MemberMonthlySnapshot]:
+    """
+    Assign unassigned eligible orders for `cycle.period` and idempotently create
+    `MemberMonthlySnapshot` rows for each target member.
+
+    Existing snapshots are preserved unchanged (never overwritten).
+    """
+    from MLMConfig.services import (
+        GROUP_BV_MAX_DEPTH,
+        build_cycle_config_snapshot,
+        calculate_member_rank,
+        create_rank_snapshot,
+    )
+
+    cycle = _validate_cycle(cycle)
+    locked_cycle = MonthlyCommissionCycle.objects.select_for_update().get(pk=cycle.pk)
+
+    if locked_cycle.status != MonthlyCommissionCycle.Status.PROCESSING:
+        raise ValidationError(
+            f"Snapshots can only be generated while cycle is PROCESSING "
+            f"(current status: {locked_cycle.status})."
+        )
+
+    if not locked_cycle.config_snapshot:
+        locked_cycle.config_snapshot = build_cycle_config_snapshot(active_only=True)
+        locked_cycle.save(update_fields=["config_snapshot"])
+
+    if cycle_context is None:
+        cycle_context = prepare_cycle_data(locked_cycle, capture_config=False)
+    elif not isinstance(cycle_context, dict):
+        raise ValidationError("cycle_context must be a dictionary.")
+
+    # Lock and assign unassigned eligible orders belonging to this period.
+    unassigned_ids = [
+        o.pk for o in _find_unassigned_eligible_orders_for_period(locked_cycle.period)
+    ]
+    if unassigned_ids:
+        (
+            Order.objects
+            .select_for_update()
+            .filter(pk__in=unassigned_ids, commission_cycle__isnull=True)
+            .update(commission_cycle=locked_cycle)
+        )
+
+    if members is not None:
+        if not isinstance(members, (list, tuple, QuerySet)):
+            raise ValidationError("members must be a list, tuple, or QuerySet of MemberProfile.")
+        target_members = [_validate_member_profile(m, label="member") for m in members]
+    else:
+        target_members = list(cycle_context.get("members") or [])
+
+    existing_map = {
+        snap.member_id: snap
+        for snap in MemberMonthlySnapshot.objects
+        .filter(cycle=locked_cycle)
+        .select_related("member", "member__user", "cycle", "sponsor_snapshot")
+    }
+
+    min_pbv_raw = locked_cycle.config_snapshot.get("min_monthly_pbv", "0.00")
+    min_pbv = Decimal(str(min_pbv_raw))
+
+    snapshots: list[MemberMonthlySnapshot] = []
+    for member in target_members:
+        if member.pk in existing_map:
+            snapshots.append(existing_map[member.pk])
+            continue
+
+        personal_bv = get_member_personal_volume(member=member, cycle=locked_cycle)
+        group_bv = get_member_team_volume(
+            member=member,
+            cycle=locked_cycle,
+            max_depth=GROUP_BV_MAX_DEPTH,
+            include_personal=False,
+        )
+
+        # Count active direct frontline members who met min_monthly_pbv in this cycle.
+        from Member.services import get_direct_members
+        qualified_frontline_count = 0
+        for frontline in get_direct_members(member=member, active_only=True):
+            frontline_pbv = get_member_personal_volume(member=frontline, cycle=locked_cycle)
+            if frontline_pbv >= min_pbv:
+                qualified_frontline_count += 1
+
+        volume_summary = {
+            "personal_bv": personal_bv,
+            "group_bv": group_bv,
+            "qualified_frontline_count": qualified_frontline_count,
+        }
+        rank_result = calculate_member_rank(
+            member=member,
+            cycle=locked_cycle,
+            volume_summary=volume_summary,
+            min_monthly_pbv=min_pbv,
+        )
+        snapshot = create_rank_snapshot(
+            member=member,
+            cycle=locked_cycle,
+            rank_result=rank_result,
+            volume_summary=volume_summary,
+            config_snapshot=locked_cycle.config_snapshot,
+        )
+        existing_map[member.pk] = snapshot
+        snapshots.append(snapshot)
+
+    return snapshots
+
+
+def run_commission_calculation(
+    cycle: MonthlyCommissionCycle,
+    cycle_context: dict | None = None,
+    dry_run: bool = False,
+    actor=None,
+) -> dict:
+    """
+    Execute cycle commission calculations via `CommissionCalculationEngine`.
+    """
+    cycle = _validate_cycle(cycle)
+    _validate_bool(dry_run, "dry_run")
+
+    if not dry_run:
+        validate_cycle(cycle, allow_retry=False)
+        if cycle.status != MonthlyCommissionCycle.Status.PROCESSING:
+            raise ValidationError(
+                f"Cycle must be PROCESSING to persist calculations "
+                f"(current status: {cycle.status})."
+            )
+
+    if cycle_context is not None and not isinstance(cycle_context, dict):
+        raise ValidationError("cycle_context must be a dictionary.")
+
+    return calculate_cycle_commissions(
+        cycle=cycle,
+        members=None,
+        dry_run=dry_run,
+        actor=actor,
+    )
+
+
+@transaction.atomic
+def finalize_cycle(
+    cycle: MonthlyCommissionCycle,
+    actor,
+    post_commissions_to_wallet: bool = False,
+) -> MonthlyCommissionCycle:
+    """
+    Transition a `PROCESSING` cycle to `COMPLETED` and set `completed_at`.
+
+    `post_commissions_to_wallet` defaults to `False` so commissions are never
+    credited twice or before explicit payout policy approval. When `True`,
+    only `APPROVED` CommissionEntry rows for the cycle are paid idempotently
+    via `pay_commission_entry()`.
+    """
+    _validate_active_actor(actor, label="actor")
+    _validate_bool(post_commissions_to_wallet, "post_commissions_to_wallet")
+    cycle = _validate_cycle(cycle)
+
+    locked_cycle = MonthlyCommissionCycle.objects.select_for_update().get(pk=cycle.pk)
+    if locked_cycle.status != MonthlyCommissionCycle.Status.PROCESSING:
+        raise ValidationError(
+            f"Only PROCESSING cycles can be finalized (current status: {locked_cycle.status})."
+        )
+
+    if post_commissions_to_wallet:
+        approved_entries = list(
+            CommissionEntry.objects
+            .select_for_update()
+            .filter(
+                cycle=locked_cycle,
+                status=CommissionEntry.Status.APPROVED,
+            )
+            .order_by("pk")
+        )
+        for entry in approved_entries:
+            pay_commission_entry(commission=entry, actor=actor)
+
+    locked_cycle.status = MonthlyCommissionCycle.Status.COMPLETED
+    locked_cycle.completed_at = timezone.now()
+    locked_cycle.save(update_fields=["status", "completed_at"])
+
+    return locked_cycle
+
+
+@transaction.atomic
+def fail_cycle(
+    cycle: MonthlyCommissionCycle,
+    error_code: str,
+    error_message: str,
+    actor=None,
+) -> MonthlyCommissionCycle:
+    """
+    Mark a non-`COMPLETED` cycle as `FAILED` and record error audit context.
+    """
+    if not isinstance(error_code, str) or not error_code.strip():
+        raise ValidationError("error_code is required.")
+    if not isinstance(error_message, str) or not error_message.strip():
+        raise ValidationError("error_message is required.")
+
+    cycle = _validate_cycle(cycle)
+    locked_cycle = MonthlyCommissionCycle.objects.select_for_update().get(pk=cycle.pk)
+
+    if locked_cycle.status == MonthlyCommissionCycle.Status.COMPLETED:
+        raise ValidationError("A COMPLETED cycle cannot be marked as FAILED.")
+
+    now = timezone.now()
+    error_record = {
+        "error_code": error_code.strip(),
+        "error_message": error_message.strip(),
+        "failed_at": now.isoformat(),
+        "actor_id": str(actor.pk) if actor is not None and getattr(actor, "pk", None) is not None else None,
+    }
+
+    snapshot = copy.deepcopy(locked_cycle.config_snapshot) if isinstance(locked_cycle.config_snapshot, dict) else {}
+    snapshot["last_error"] = error_record
+    history = list(snapshot.get("error_history") or [])
+    history.append(error_record)
+    snapshot["error_history"] = history
+
+    locked_cycle.status = MonthlyCommissionCycle.Status.FAILED
+    if locked_cycle.started_at is None:
+        locked_cycle.started_at = now
+    locked_cycle.config_snapshot = snapshot
+    locked_cycle.save(update_fields=["status", "started_at", "config_snapshot"])
+
+    return locked_cycle
+
+
+@transaction.atomic
+def retry_cycle(
+    cycle: MonthlyCommissionCycle,
+    actor,
+    retry_from_step: str | None = None,
+) -> dict:
+    """
+    Retry a `FAILED` commission cycle idempotently from the requested step
+    (`"snapshots"` | `"calculate"` | `"finalize"`).
+
+    Never duplicates existing `MemberMonthlySnapshot`, `CommissionEntry`, or
+    `LedgerEntry` records.
+    """
+    _validate_active_actor(actor, label="actor")
+    cycle = _validate_cycle(cycle)
+
+    step = (retry_from_step or "snapshots").strip().lower()
+    if step not in VALID_RETRY_STEPS:
+        raise ValidationError(
+            f"Invalid retry_from_step '{retry_from_step}'. "
+            f"Must be one of: {', '.join(sorted(VALID_RETRY_STEPS))}."
+        )
+
+    locked_cycle = MonthlyCommissionCycle.objects.select_for_update().get(pk=cycle.pk)
+    validate_cycle(locked_cycle, allow_retry=True)
+
+    if locked_cycle.status != MonthlyCommissionCycle.Status.FAILED:
+        raise ValidationError(
+            f"Only FAILED cycles can be retried (current status: {locked_cycle.status})."
+        )
+
+    now = timezone.now()
+    snapshot = copy.deepcopy(locked_cycle.config_snapshot) if isinstance(locked_cycle.config_snapshot, dict) else {}
+    retry_history = list(snapshot.get("retry_history") or [])
+    retry_history.append({
+        "retried_at": now.isoformat(),
+        "retry_from_step": step,
+        "actor_id": str(actor.pk),
+    })
+    snapshot["retry_history"] = retry_history
+
+    locked_cycle.status = MonthlyCommissionCycle.Status.PROCESSING
+    if locked_cycle.started_at is None:
+        locked_cycle.started_at = now
+    locked_cycle.config_snapshot = snapshot
+    locked_cycle.save(update_fields=["status", "started_at", "config_snapshot"])
+
+    calc_result = None
+    generated_snapshots = []
+
+    if step == "snapshots":
+        context = prepare_cycle_data(locked_cycle, capture_config=True)
+        generated_snapshots = generate_member_snapshots(
+            cycle=locked_cycle,
+            cycle_context=context,
+        )
+        calc_result = run_commission_calculation(
+            cycle=locked_cycle,
+            cycle_context=context,
+            dry_run=False,
+            actor=actor,
+        )
+    elif step == "calculate":
+        calc_result = run_commission_calculation(
+            cycle=locked_cycle,
+            dry_run=False,
+            actor=actor,
+        )
+    elif step == "finalize":
+        locked_cycle = finalize_cycle(
+            cycle=locked_cycle,
+            actor=actor,
+            post_commissions_to_wallet=False,
+        )
+
+    return {
+        "cycle": locked_cycle,
+        "retry_from_step": step,
+        "snapshots_count": len(generated_snapshots),
+        "calculation_result": calc_result,
+    }
 #endregion
