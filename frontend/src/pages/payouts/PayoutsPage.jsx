@@ -429,14 +429,6 @@ export default function PayoutsPage() {
                   {selectedPayout.iban || '—'}
                 </span>
               </div>
-              {selectedPayout.paymentTrackingCode && (
-                <div className="flex items-center justify-between py-2 border-b border-[#E3E8F0]">
-                  <span className="text-[#64748B]">کد پیگیری بانکی</span>
-                  <span className="font-numeric text-xs font-semibold text-[#159B76]" dir="ltr">
-                    {selectedPayout.paymentTrackingCode}
-                  </span>
-                </div>
-              )}
               {selectedPayout.paidAtTime && (
                 <div className="flex items-center justify-between py-2 border-b border-[#E3E8F0]">
                   <span className="text-[#64748B]">تاریخ پرداخت</span>

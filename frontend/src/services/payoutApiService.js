@@ -44,9 +44,7 @@ function buildPayoutTimeline(item) {
   if (item.status === 'PAID') {
     history.push({
       status: 'PAID',
-      label: item.payment_tracking_code
-        ? `واریز بانکی انجام شد (کد پیگیری: ${item.payment_tracking_code})`
-        : 'واریز بانکی انجام شد',
+      label: 'واریز بانکی انجام شد',
       date: formatJalaliDateTime(item.paid_at || item.updated_at),
     });
   } else if (item.status === 'FAILED') {
@@ -70,8 +68,6 @@ export function normalizePayout(item) {
     iban: item.iban || '',
     sheba: item.iban || '',
     status: item.status || 'PENDING',
-    paymentTrackingCode: item.payment_tracking_code || '',
-    externalReference: item.payment_tracking_code || '',
     rejectionReason: item.rejection_reason || '',
     failedReason: item.failed_reason || '',
     requestedAt: formatJalaliDate(item.created_at),

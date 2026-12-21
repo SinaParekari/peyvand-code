@@ -39,12 +39,19 @@ class Command(BaseCommand):
             default=False,
             help="List candidate pending payments without calling any gateway.",
         )
+        parser.add_argument(
+            "--include-non-numeric",
+            action="store_true",
+            default=False,
+            help="Include ZIBAL payments with non-numeric/demo track IDs.",
+        )
 
     def handle(self, *args, **options):
         hours = options["hours"]
         batch_size = options["batch_size"]
         gateway = (options["gateway"] or "").strip().upper() or None
         dry_run = options["dry_run"]
+        include_non_numeric = options["include_non_numeric"]
 
         if hours < 0:
             raise CommandError("--hours cannot be negative.")
@@ -68,7 +75,22 @@ class Command(BaseCommand):
         if gateway:
             queryset = queryset.filter(provider__iexact=gateway)
 
+        skipped_demo_count = 0
+        if not include_non_numeric:
+            demo_qs = queryset.filter(provider__iexact="ZIBAL").exclude(
+                provider_transaction_id__regex=r"^\d+$"
+            )
+            skipped_demo_count = demo_qs.count()
+            queryset = queryset.exclude(pk__in=demo_qs.values_list("pk", flat=True))
+
         payments = list(queryset[:batch_size])
+
+        if skipped_demo_count:
+            self.stdout.write(
+                self.style.WARNING(
+                    f"Skipped {skipped_demo_count} ZIBAL payment(s) with non-numeric/demo track IDs."
+                )
+            )
 
         if not payments:
             self.stdout.write(

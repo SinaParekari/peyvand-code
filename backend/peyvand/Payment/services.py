@@ -572,9 +572,16 @@ def verify_payment(
         raise ValidationError("Payment is not pending.")
 
     # Verify payment directly with Zibal
+    try:
+        track_id_int = int(payment.provider_transaction_id)
+    except (TypeError, ValueError):
+        raise ValidationError(
+            f"Invalid Zibal track ID '{payment.provider_transaction_id}' (must be numeric)."
+        )
+
     payload = {
         "merchant": settings.ZIBAL_MERCHANT,
-        "trackId": int(payment.provider_transaction_id),
+        "trackId": track_id_int,
     }
 
     try:
