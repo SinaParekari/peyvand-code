@@ -7,6 +7,8 @@ import CustomerDetailPage from '../pages/customers/CustomerDetailPage.jsx';
 import OrdersPage from '../pages/orders/OrdersPage.jsx';
 import CreateOrderPage from '../pages/orders/CreateOrderPage.jsx';
 import OrderDetailPage from '../pages/orders/OrderDetailPage.jsx';
+import PublicOrderPaymentPage from '../pages/orders/PublicOrderPaymentPage.jsx';
+import PublicOrderPaymentCallbackPage from '../pages/orders/PublicOrderPaymentCallbackPage.jsx';
 import NetworkPage from '../pages/network/NetworkPage.jsx';
 import ReferralPage from '../pages/referral/ReferralPage.jsx';
 import CommissionsPage from '../pages/commissions/CommissionsPage.jsx';
@@ -38,6 +40,11 @@ export default function AppRoutes() {
       <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route path="/staff/dashboard" element={<StaffRedirectNoticePage />} />
       <Route path="/wallet/payments/zibal/callback" element={<ZibalCallbackPage />} />
+
+      {/* Standalone Public Customer Order Payment Routes (no login required) */}
+      <Route path="/pay/:token" element={<PublicOrderPaymentPage />} />
+      <Route path="/pay/:token/callback" element={<PublicOrderPaymentCallbackPage />} />
+      <Route path="/orders/payments/zibal/callback" element={<PublicOrderPaymentCallbackPage />} />
 
       {/* Existing Authenticated Member Panel Routes */}
       <Route element={<MemberLayout />}>
