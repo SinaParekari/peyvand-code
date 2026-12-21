@@ -1,16 +1,42 @@
 
-from django.contrib import admin
-
-from .models import Order, OrderItem
+from django import forms
 from django.contrib import admin, messages
 from django.core.exceptions import ValidationError
+from django.db import transaction
+from django.utils import timezone
+
+from History.services import (
+    ALLOWED_TRANSITIONS,
+    change_order_status,
+    record_order_status_history,
+)
 
 from .models import Order, OrderItem
 from .services import (
+    cancel_order,
     mark_order_delivered,
     mark_order_processing,
     mark_order_shipped,
+    settle_order_retail_profit,
 )
+
+
+class OrderAdminForm(forms.ModelForm):
+    class Meta:
+        model = Order
+        fields = ("status", "tracking_code")
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["status"].choices = list(Order.Status.choices)
+        self.fields["status"].help_text = (
+            "All statuses can be selected manually. "
+            "Setting status to DELIVERED automatically credits retail profit to the member wallet."
+        )
+
+    def clean_tracking_code(self):
+        value = (self.cleaned_data.get("tracking_code") or "").strip()
+        return value or None
 
 class OrderItemInline(admin.TabularInline):
     model = OrderItem
@@ -43,6 +69,7 @@ class OrderItemInline(admin.TabularInline):
 
 @admin.register(Order)
 class OrderAdmin(admin.ModelAdmin):
+    form = OrderAdminForm
 
     list_display = (
         "order_number",
@@ -153,7 +180,6 @@ class OrderAdmin(admin.ModelAdmin):
         "order_number",
         "member",
         "customer",
-        "status",
         "payment_method",
         "profit_settlement_method",
         "public_payment_token",
@@ -165,7 +191,6 @@ class OrderAdmin(admin.ModelAdmin):
         "recipient_phone",
         "shipping_address",
         "shipping_postal_code",
-        "tracking_code",
         "commission_cycle",
         "paid_at",
         "shipped_at",
@@ -180,6 +205,119 @@ class OrderAdmin(admin.ModelAdmin):
         "mark_orders_shipped",
         "mark_orders_delivered",
     )
+
+    def save_model(self, request, obj, form, change):
+        if not change:
+            return super().save_model(request, obj, form, change)
+
+        status_changed = "status" in form.changed_data
+        tracking_changed = "tracking_code" in form.changed_data
+
+        if not status_changed and not tracking_changed:
+            return
+
+        new_status = form.cleaned_data["status"]
+        new_tracking_code = (form.cleaned_data.get("tracking_code") or "").strip() or None
+        existing = Order.objects.get(pk=obj.pk)
+
+        if not status_changed:
+            existing.tracking_code = new_tracking_code
+            existing.save(update_fields=["tracking_code", "updated_at"])
+            obj.refresh_from_db()
+            return
+
+        try:
+            old_status = existing.status
+            allowed = ALLOWED_TRANSITIONS.get(old_status, set())
+
+            if new_status in allowed and new_status == Order.Status.PROCESSING:
+                updated = mark_order_processing(
+                    order=existing,
+                    actor=request.user,
+                )
+                if tracking_changed:
+                    updated.tracking_code = new_tracking_code
+                    updated.save(update_fields=["tracking_code", "updated_at"])
+            elif new_status in allowed and new_status == Order.Status.SHIPPED:
+                updated = mark_order_shipped(
+                    order=existing,
+                    actor=request.user,
+                    tracking_code=new_tracking_code if tracking_changed else None,
+                )
+            elif new_status in allowed and new_status == Order.Status.DELIVERED:
+                if tracking_changed:
+                    existing.tracking_code = new_tracking_code
+                    existing.save(update_fields=["tracking_code", "updated_at"])
+                updated = mark_order_delivered(
+                    order=existing,
+                    actor=request.user,
+                )
+            elif new_status in allowed and new_status == Order.Status.CANCELLED:
+                updated = cancel_order(
+                    order=existing,
+                    actor=request.user,
+                    reason="Cancelled from Django admin.",
+                )
+                if tracking_changed:
+                    updated.tracking_code = new_tracking_code
+                    updated.save(update_fields=["tracking_code", "updated_at"])
+            elif new_status in allowed:
+                updated = change_order_status(
+                    order=existing,
+                    new_status=new_status,
+                    actor=request.user,
+                    reason="Status updated from Django admin.",
+                )
+                if tracking_changed:
+                    updated.tracking_code = new_tracking_code
+                    updated.save(update_fields=["tracking_code", "updated_at"])
+            else:
+                # Allow manual override to any Order.Status from Django admin.
+                with transaction.atomic():
+                    locked = Order.objects.select_for_update().get(pk=existing.pk)
+                    now = timezone.now()
+                    update_fields = ["status", "updated_at"]
+                    locked.status = new_status
+
+                    if tracking_changed:
+                        locked.tracking_code = new_tracking_code
+                        update_fields.append("tracking_code")
+
+                    if new_status == Order.Status.PAID and locked.paid_at is None:
+                        locked.paid_at = now
+                        update_fields.append("paid_at")
+                    elif new_status == Order.Status.SHIPPED and locked.shipped_at is None:
+                        locked.shipped_at = now
+                        update_fields.append("shipped_at")
+                    elif new_status == Order.Status.DELIVERED and locked.delivered_at is None:
+                        locked.delivered_at = now
+                        update_fields.append("delivered_at")
+                    elif new_status == Order.Status.CANCELLED and locked.cancelled_at is None:
+                        locked.cancelled_at = now
+                        update_fields.append("cancelled_at")
+
+                    locked.save(update_fields=update_fields)
+
+                    record_order_status_history(
+                        order=locked,
+                        previous_status=old_status,
+                        new_status=new_status,
+                        changed_by=request.user,
+                        reason="Status manually updated from Django admin.",
+                    )
+
+                    if new_status == Order.Status.DELIVERED:
+                        settle_order_retail_profit(
+                            order=locked,
+                            actor=request.user,
+                        )
+
+            # Keep obj synced with DB values set by the service layer.
+            obj.refresh_from_db()
+        except ValidationError as exc:
+            error_msg = " ".join(str(m) for m in exc.messages)
+            messages.error(request, f"{existing.order_number}: {error_msg}")
+            obj.refresh_from_db()
 
     def has_add_permission(self, request):
         return False
