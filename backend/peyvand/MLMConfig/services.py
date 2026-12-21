@@ -1,15 +1,20 @@
 import copy
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import TypedDict
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import QuerySet
+from django.db.models import QuerySet, Sum
 from django.utils import timezone
 
-from Commission.models import MemberMonthlySnapshot, MonthlyCommissionCycle
+from Commission.models import (
+    CommissionEntry,
+    MemberMonthlySnapshot,
+    MonthlyCommissionCycle,
+)
 from Commission.services import (
     _validate_cycle,
+    create_commission_entry,
     get_member_personal_volume,
     get_member_team_volume,
 )
@@ -591,4 +596,277 @@ def get_rank_snapshot_data(
         "unqualified_reason": fresh_snapshot.unqualified_reason,
         "created_at": fresh_snapshot.created_at,
     }
+#endregion
+
+
+#region MatchingBonusEngine
+DEFAULT_MATCHING_BONUS_RATE = Decimal("0.10")
+
+
+def _validate_rate(value, label: str = "rate") -> Decimal:
+    if isinstance(value, bool):
+        raise ValidationError(f"{label} must be a Decimal between 0 and 1.")
+    if not isinstance(value, Decimal):
+        try:
+            value = Decimal(str(value))
+        except (InvalidOperation, ValueError, TypeError):
+            raise ValidationError(f"{label} must be a valid Decimal.")
+    if not value.is_finite() or not Decimal("0") <= value <= Decimal("1"):
+        raise ValidationError(f"{label} must be a finite Decimal between 0 and 1.")
+    return value
+
+
+def _resolve_matching_bonus_rate(
+    cycle: MonthlyCommissionCycle,
+    rate: Decimal | None = None,
+) -> Decimal:
+    if rate is not None:
+        return _validate_rate(rate, "rate")
+
+    if isinstance(cycle.config_snapshot, dict) and "matching_bonus_rate" in cycle.config_snapshot:
+        return _validate_rate(
+            cycle.config_snapshot["matching_bonus_rate"],
+            "cycle.config_snapshot.matching_bonus_rate",
+        )
+
+    active_config = (
+        MLMSystemConfig.objects
+        .filter(is_active=True)
+        .only("matching_bonus_rate")
+        .first()
+    )
+    if active_config is not None:
+        return _validate_rate(active_config.matching_bonus_rate, "matching_bonus_rate")
+
+    return DEFAULT_MATCHING_BONUS_RATE
+
+
+def get_direct_members_unilevel_total(
+    member: MemberProfile,
+    cycle: MonthlyCommissionCycle,
+    unilevel_results: list | None = None,
+) -> Decimal:
+    """
+    Sum UNILEVEL commission amounts earned by a member's direct referrals in `cycle`.
+
+    Uses `unilevel_results` if provided (supports dicts or `CommissionEntry`
+    objects); otherwise aggregates persisted non-cancelled UNILEVEL entries for `cycle`.
+    """
+    member = _validate_member_profile(member, label="member")
+    cycle = _validate_cycle(cycle)
+
+    direct_ids = set(
+        get_direct_members(member=member, active_only=False).values_list("pk", flat=True)
+    )
+    if not direct_ids:
+        return Decimal("0.00")
+
+    if unilevel_results is None:
+        total = (
+            CommissionEntry.objects
+            .filter(
+                cycle=cycle,
+                member_id__in=direct_ids,
+                commission_type=CommissionEntry.CommissionType.UNILEVEL,
+            )
+            .exclude(status=CommissionEntry.Status.CANCELLED)
+            .aggregate(total=Sum("amount"))["total"]
+        )
+        return (total or Decimal("0.00")).quantize(Decimal("0.01"))
+
+    if not isinstance(unilevel_results, (list, tuple)):
+        raise ValidationError("unilevel_results must be a list or tuple.")
+
+    total = Decimal("0.00")
+    for item in unilevel_results:
+        if isinstance(item, CommissionEntry):
+            commission_type = item.commission_type
+            item_status = item.status
+            item_member_id = item.member_id
+            item_cycle_id = item.cycle_id
+            raw_amount = item.amount
+        elif isinstance(item, dict):
+            commission_type = item.get(
+                "commission_type",
+                CommissionEntry.CommissionType.UNILEVEL,
+            )
+            item_status = item.get("status")
+            raw_member = item.get("member")
+            item_member_id = item.get("member_id")
+            if item_member_id is None and raw_member is not None:
+                item_member_id = (
+                    raw_member.pk if isinstance(raw_member, MemberProfile) else raw_member
+                )
+            item_cycle_id = item.get("cycle_id")
+            if item_cycle_id is None and item.get("cycle") is not None:
+                raw_cycle = item.get("cycle")
+                item_cycle_id = (
+                    raw_cycle.pk if isinstance(raw_cycle, MonthlyCommissionCycle) else raw_cycle
+                )
+            raw_amount = item.get("amount", Decimal("0.00"))
+        else:
+            raise ValidationError(
+                "Each item in unilevel_results must be a dict or CommissionEntry."
+            )
+
+        if commission_type != CommissionEntry.CommissionType.UNILEVEL:
+            continue
+        if item_status == CommissionEntry.Status.CANCELLED:
+            continue
+        if item_cycle_id is not None and item_cycle_id != cycle.pk:
+            continue
+        if item_member_id not in direct_ids:
+            continue
+
+        total += _validate_non_negative_decimal(raw_amount, "unilevel_results.amount")
+
+    return total.quantize(Decimal("0.01"))
+
+
+def check_matching_eligibility(
+    member: MemberProfile,
+    cycle: MonthlyCommissionCycle,
+    rank_snapshot: dict,
+    personal_volume: Decimal,
+    min_monthly_pbv: Decimal | None = None,
+) -> dict:
+    """
+    Evaluate whether `member` is eligible for Matching Bonus in `cycle`.
+
+    Returns `{"eligible": bool, "reason": str, "unmet_reasons": list[str]}`.
+    """
+    member = _validate_member_profile(member, label="member")
+    cycle = _validate_cycle(cycle)
+
+    if not isinstance(rank_snapshot, dict):
+        raise ValidationError("rank_snapshot must be a dictionary.")
+
+    pbv = _validate_non_negative_decimal(personal_volume, "personal_volume")
+    required_pbv = _resolve_min_monthly_pbv(cycle, min_monthly_pbv=min_monthly_pbv)
+
+    unmet_reasons: list[str] = []
+
+    if not _is_active_member(member):
+        unmet_reasons.append("Member is not approved and active.")
+
+    if not bool(rank_snapshot.get("matching_bonus_eligible", False)):
+        rank_name = rank_snapshot.get("name") or "No Rank"
+        unmet_reasons.append(
+            f"Rank '{rank_name}' is not eligible for Matching Bonus."
+        )
+
+    if pbv < required_pbv:
+        unmet_reasons.append(
+            f"Personal BV ({pbv}) is below minimum monthly requirement ({required_pbv})."
+        )
+
+    return {
+        "eligible": len(unmet_reasons) == 0,
+        "reason": "; ".join(unmet_reasons),
+        "unmet_reasons": unmet_reasons,
+    }
+
+
+def calculate_matching_bonus(
+    direct_members_unilevel_total: Decimal,
+    rate: Decimal = DEFAULT_MATCHING_BONUS_RATE,
+) -> Decimal:
+    """
+    Calculate Matching Bonus = Direct Members Unilevel Total * rate.
+    """
+    base_total = _validate_non_negative_decimal(
+        direct_members_unilevel_total,
+        "direct_members_unilevel_total",
+    )
+    bonus_rate = _validate_rate(rate, "rate")
+
+    return (base_total * bonus_rate).quantize(
+        Decimal("0.01"),
+        rounding=ROUND_HALF_UP,
+    )
+
+
+@transaction.atomic
+def generate_matching_bonus_entry(
+    member: MemberProfile,
+    cycle: MonthlyCommissionCycle,
+    amount: Decimal,
+    calculation_details: dict,
+    rank_snapshot: dict,
+    actor=None,
+    calculation_base: Decimal | None = None,
+    rate: Decimal | None = None,
+) -> CommissionEntry | None:
+    """
+    Create an idempotent `MATCHING_BONUS` CommissionEntry for `(member, cycle)`.
+
+    Returns `None` when `amount == Decimal("0.00")` (since CommissionEntry requires
+    positive amounts). Reuses `Commission.services.create_commission_entry`.
+    """
+    member = _validate_member_profile(member, label="member")
+    cycle = _validate_cycle(cycle)
+
+    if not isinstance(calculation_details, dict):
+        raise ValidationError("calculation_details must be a dictionary.")
+
+    if not isinstance(rank_snapshot, dict):
+        raise ValidationError("rank_snapshot must be a dictionary.")
+
+    bonus_amount = _validate_non_negative_decimal(amount, "amount")
+    if bonus_amount == Decimal("0.00"):
+        return None
+
+    # Resolve required CommissionEntry fields (`calculation_base` and `rate`).
+    if calculation_base is not None:
+        resolved_base = _validate_non_negative_decimal(calculation_base, "calculation_base")
+    elif "direct_members_unilevel_total" in calculation_details:
+        resolved_base = _validate_non_negative_decimal(
+            calculation_details["direct_members_unilevel_total"],
+            "calculation_details.direct_members_unilevel_total",
+        )
+    elif "calculation_base" in calculation_details:
+        resolved_base = _validate_non_negative_decimal(
+            calculation_details["calculation_base"],
+            "calculation_details.calculation_base",
+        )
+    else:
+        raise ValidationError(
+            "calculation_base is required (pass it directly or inside calculation_details "
+            "as 'direct_members_unilevel_total')."
+        )
+
+    if rate is not None:
+        resolved_rate = _validate_rate(rate, "rate")
+    elif "rate" in calculation_details:
+        resolved_rate = _validate_rate(calculation_details["rate"], "calculation_details.rate")
+    else:
+        resolved_rate = _resolve_matching_bonus_rate(cycle)
+
+    expected_amount = calculate_matching_bonus(
+        direct_members_unilevel_total=resolved_base,
+        rate=resolved_rate,
+    )
+    if bonus_amount != expected_amount:
+        raise ValidationError(
+            f"Matching bonus amount ({bonus_amount}) does not match "
+            f"calculation_base ({resolved_base}) * rate ({resolved_rate}) = {expected_amount}."
+        )
+
+    frozen_rank_snapshot = copy.deepcopy(rank_snapshot)
+    frozen_details = copy.deepcopy(calculation_details)
+    frozen_details.setdefault("direct_members_unilevel_total", str(resolved_base))
+    frozen_details.setdefault("rate", str(resolved_rate))
+    if actor is not None and getattr(actor, "pk", None) is not None:
+        frozen_details.setdefault("actor_id", str(actor.pk))
+
+    return create_commission_entry(
+        member=member,
+        cycle=cycle,
+        commission_type=CommissionEntry.CommissionType.MATCHING_BONUS,
+        amount=bonus_amount,
+        calculation_base=resolved_base,
+        rate=resolved_rate,
+        rank_snapshot=frozen_rank_snapshot,
+        calculation_details=frozen_details,
+    )
 #endregion
