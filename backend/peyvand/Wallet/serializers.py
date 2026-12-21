@@ -90,3 +90,14 @@ class WalletTopUpDetailSerializer(serializers.ModelSerializer):
             "payments",
         ]
         read_only_fields = fields
+
+
+class WalletSummarySerializer(serializers.Serializer):
+    balance = serializers.DecimalField(max_digits=16, decimal_places=2)
+    reserved_balance = serializers.DecimalField(max_digits=16, decimal_places=2)
+    available_balance = serializers.DecimalField(max_digits=16, decimal_places=2)
+    is_active = serializers.BooleanField()
+    total_commission_credited = serializers.DecimalField(max_digits=16, decimal_places=2)
+    total_retail_profit_credited = serializers.DecimalField(max_digits=16, decimal_places=2)
+    pending_payouts_count = serializers.IntegerField()
+    pending_payouts_total = serializers.DecimalField(max_digits=16, decimal_places=2)

@@ -2,6 +2,7 @@ from urllib.parse import urlencode
 
 from django.conf import settings
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db.models import Count
 from django.http import HttpResponseRedirect
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import status
@@ -17,6 +18,7 @@ from Order.serializers import (
     OrderCreateSerializer,
     OrderDetailSerializer,
     OrderListSerializer,
+    OrderSummarySerializer,
     PublicOrderCallbackResponseSerializer,
     PublicOrderPayResponseSerializer,
     PublicOrderSerializer,
@@ -123,6 +125,38 @@ class OrderCancelAPIView(GenericAPIView):
 
         return Response(
             OrderDetailSerializer(order).data,
+            status=status.HTTP_200_OK,
+        )
+
+
+class OrderSummaryAPIView(GenericAPIView):
+    serializer_class = OrderSummarySerializer
+    permission_classes = [IsApprovedActiveMember]
+
+    @extend_schema(
+        summary="Get order counts grouped by status for the current member",
+        responses={200: OrderSummarySerializer},
+    )
+    def get(self, request):
+        counts = dict(
+            Order.objects
+            .filter(member=request.user.member_profile)
+            .values("status")
+            .annotate(total=Count("id"))
+            .values_list("status", "total")
+        )
+        payload = {
+            "total": sum(counts.values()),
+            "pending": counts.get(Order.Status.PENDING, 0),
+            "paid": counts.get(Order.Status.PAID, 0),
+            "processing": counts.get(Order.Status.PROCESSING, 0),
+            "shipped": counts.get(Order.Status.SHIPPED, 0),
+            "delivered": counts.get(Order.Status.DELIVERED, 0),
+            "cancelled": counts.get(Order.Status.CANCELLED, 0),
+            "failed": counts.get(Order.Status.FAILED, 0),
+        }
+        return Response(
+            OrderSummarySerializer(payload).data,
             status=status.HTTP_200_OK,
         )
 

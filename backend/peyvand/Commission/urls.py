@@ -11,6 +11,7 @@ from .views import (
     MemberMonthlySnapshotListView,
     MonthlyCommissionCycleListView,
     OrderVolumeDetailView,
+    PerformanceSeriesView,
     VolumeSummaryView,
 )
 
@@ -24,6 +25,11 @@ urlpatterns = [
         "summary/",
         CommissionSummaryView.as_view(),
         name="commission-summary",
+    ),
+    path(
+        "performance/",
+        PerformanceSeriesView.as_view(),
+        name="commission-performance",
     ),
     path(
         "volume/summary/",

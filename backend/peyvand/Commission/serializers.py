@@ -196,4 +196,12 @@ class EligibleOrderVolumeSerializer(serializers.Serializer):
     created_at = serializers.DateTimeField()
     shipped_at = serializers.DateTimeField(allow_null=True)
     delivered_at = serializers.DateTimeField(allow_null=True)
+
+
+class PerformanceSeriesPointSerializer(serializers.Serializer):
+    cycle_id = serializers.IntegerField()
+    period = serializers.CharField()
+    pbv = serializers.DecimalField(max_digits=16, decimal_places=2)
+    commission = serializers.DecimalField(max_digits=16, decimal_places=2)
+    retail_profit = serializers.DecimalField(max_digits=16, decimal_places=2)
 #endregion

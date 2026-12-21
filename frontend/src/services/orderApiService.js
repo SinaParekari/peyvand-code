@@ -254,6 +254,29 @@ export const orderApiService = {
     };
   },
 
+  async getSummary() {
+    try {
+      const response = await apiClient.get('/orders/summary/');
+      const data = response.data || {};
+      return {
+        ok: true,
+        summary: {
+          total: Number(data.total ?? 0),
+          pending: Number(data.pending ?? 0),
+          paid: Number(data.paid ?? 0),
+          processing: Number(data.processing ?? 0),
+          shipped: Number(data.shipped ?? 0),
+          delivered: Number(data.delivered ?? 0),
+          cancelled: Number(data.cancelled ?? 0),
+          failed: Number(data.failed ?? 0),
+        },
+      };
+    } catch (error) {
+      const parsed = parseApiError(error, ORDER_FIELD_MAP, 'خطا در دریافت خلاصه آمار سفارش‌ها.');
+      return { ok: false, status: parsed.status, message: parsed.message };
+    }
+  },
+
   async getOrderDetail(orderId) {
     try {
       const response = await apiClient.get(`/orders/${orderId}/`);

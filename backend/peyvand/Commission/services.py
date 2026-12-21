@@ -1918,13 +1918,17 @@ def finalize_cycle(
     post_commissions_to_wallet: bool = False,
 ) -> MonthlyCommissionCycle:
     """
-    Transition a `PROCESSING` cycle to `COMPLETED` and set `completed_at`.
+    Transition a `PROCESSING` cycle to `COMPLETED`, set `completed_at`, and
+    sync `MemberProfile.current_rank` from each member's cycle snapshot
+    (unless a newer `COMPLETED` cycle already exists).
 
     `post_commissions_to_wallet` defaults to `False` so commissions are never
     credited twice or before explicit payout policy approval. When `True`,
     only `APPROVED` CommissionEntry rows for the cycle are paid idempotently
     via `pay_commission_entry()`.
     """
+    from MLMConfig.models import RankTierConfig
+
     _validate_active_actor(actor, label="actor")
     _validate_bool(post_commissions_to_wallet, "post_commissions_to_wallet")
     cycle = _validate_cycle(cycle)
@@ -1947,6 +1951,39 @@ def finalize_cycle(
         )
         for entry in approved_entries:
             pay_commission_entry(commission=entry, actor=actor)
+
+    # Sync live MemberProfile.current_rank only if no newer cycle is already COMPLETED.
+    has_newer_completed_cycle = MonthlyCommissionCycle.objects.filter(
+        status=MonthlyCommissionCycle.Status.COMPLETED,
+        period__gt=locked_cycle.period,
+    ).exists()
+
+    if not has_newer_completed_cycle:
+        snapshots = list(
+            MemberMonthlySnapshot.objects
+            .filter(cycle=locked_cycle)
+            .select_related("member")
+        )
+        all_ranks = list(RankTierConfig.objects.all())
+        ranks_by_id = {rank.pk: rank for rank in all_ranks}
+        ranks_by_tier = {rank.tier_order: rank for rank in all_ranks}
+
+        for snapshot in snapshots:
+            rank_snap = snapshot.rank_snapshot if isinstance(snapshot.rank_snapshot, dict) else {}
+            new_rank = None
+            raw_rank_id = rank_snap.get("id")
+            raw_tier_order = rank_snap.get("tier_order")
+
+            if raw_rank_id in ranks_by_id:
+                new_rank = ranks_by_id[raw_rank_id]
+            elif raw_tier_order in ranks_by_tier:
+                new_rank = ranks_by_tier[raw_tier_order]
+
+            new_rank_id = new_rank.pk if new_rank is not None else None
+            member = snapshot.member
+            if member.current_rank_id != new_rank_id:
+                member.current_rank = new_rank
+                member.save(update_fields=["current_rank", "updated_at"])
 
     locked_cycle.status = MonthlyCommissionCycle.Status.COMPLETED
     locked_cycle.completed_at = timezone.now()

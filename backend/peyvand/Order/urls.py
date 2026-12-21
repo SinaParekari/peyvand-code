@@ -3,6 +3,7 @@ from Order.views import (
     OrderCancelAPIView,
     OrderDetailAPIView,
     OrderListAPIView,
+    OrderSummaryAPIView,
     PublicOrderDetailAPIView,
     PublicOrderPayAPIView,
     PublicOrderZibalCallbackView,
@@ -10,6 +11,7 @@ from Order.views import (
 
 urlpatterns = [
     path("", OrderListAPIView.as_view(), name="order-list"),
+    path("summary/", OrderSummaryAPIView.as_view(), name="order-summary"),
     path("<int:pk>/", OrderDetailAPIView.as_view(), name="order-detail"),
     path(
         "<int:pk>/cancel/",

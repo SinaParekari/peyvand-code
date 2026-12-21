@@ -206,6 +206,29 @@ export const walletApiService = {
     };
   },
 
+  async getSummary() {
+    try {
+      const response = await apiClient.get('/wallet/summary/');
+      const data = response.data || {};
+      return {
+        ok: true,
+        summary: {
+          balance: Number(data.balance ?? 0),
+          reservedBalance: Number(data.reserved_balance ?? 0),
+          availableBalance: Number(data.available_balance ?? 0),
+          isActive: Boolean(data.is_active),
+          totalCommissionCredited: Number(data.total_commission_credited ?? 0),
+          totalRetailProfitCredited: Number(data.total_retail_profit_credited ?? 0),
+          pendingPayoutsCount: Number(data.pending_payouts_count ?? 0),
+          pendingPayoutsTotal: Number(data.pending_payouts_total ?? 0),
+        },
+      };
+    } catch (error) {
+      const parsed = parseApiError(error, WALLET_FIELD_MAP, 'خطا در دریافت خلاصه مالی کیف پول.');
+      return { ok: false, status: parsed.status, message: parsed.message };
+    }
+  },
+
   async getTopUpDetail(topupId) {
     try {
       const response = await apiClient.get(`/wallet/topups/${topupId}/`);

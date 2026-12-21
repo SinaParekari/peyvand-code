@@ -1,13 +1,23 @@
+from decimal import Decimal
 from urllib.parse import urlencode
+from django.db.models import Count, Sum
 from django.http import HttpResponseRedirect
-from rest_framework.generics import ListAPIView, RetrieveAPIView
+from drf_spectacular.utils import extend_schema
+from rest_framework.generics import GenericAPIView, ListAPIView, RetrieveAPIView
 from rest_framework.views import APIView
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework import status
 
+from Payment.models import PayoutRequest
 from .models import LedgerEntry, WalletTopUp
-from .serializers import WalletSerializer, LedgerEntrySerializer, WalletTopUpListSerializer, WalletTopUpDetailSerializer
+from .serializers import (
+    LedgerEntrySerializer,
+    WalletSerializer,
+    WalletSummarySerializer,
+    WalletTopUpDetailSerializer,
+    WalletTopUpListSerializer,
+)
 from .services import get_member_wallet, fail_topup, fail_topup_immediately
 from CustomerContact.permissions import IsApprovedActiveMember
 
@@ -51,6 +61,74 @@ class MyWalletView(APIView):
         serializer = WalletSerializer(wallet)
 
         return Response(serializer.data)
+
+
+class WalletSummaryView(GenericAPIView):
+    serializer_class = WalletSummarySerializer
+    permission_classes = [IsApprovedActiveMember]
+
+    @extend_schema(
+        summary="Get aggregated wallet balance, credited totals, and pending payouts",
+        responses={200: WalletSummarySerializer},
+    )
+    def get(self, request):
+        member = request.user.member_profile
+        wallet = get_member_wallet(member=member, create_if_missing=False)
+
+        if wallet is None:
+            balance = Decimal("0.00")
+            reserved_balance = Decimal("0.00")
+            available_balance = Decimal("0.00")
+            is_active = False
+            total_commission_credited = Decimal("0.00")
+            total_retail_profit_credited = Decimal("0.00")
+        else:
+            balance = wallet.balance
+            reserved_balance = wallet.reserved_balance
+            available_balance = wallet.balance - wallet.reserved_balance
+            is_active = wallet.is_active
+
+            credits_qs = LedgerEntry.objects.filter(
+                wallet=wallet,
+                entry_type=LedgerEntry.EntryType.CREDIT,
+            )
+            total_commission_credited = (
+                credits_qs.filter(source_type=LedgerEntry.SourceType.COMMISSION)
+                .aggregate(total=Sum("amount"))["total"]
+                or Decimal("0.00")
+            )
+            total_retail_profit_credited = (
+                credits_qs.filter(source_type=LedgerEntry.SourceType.RETAIL_PROFIT)
+                .aggregate(total=Sum("amount"))["total"]
+                or Decimal("0.00")
+            )
+
+        payout_agg = PayoutRequest.objects.filter(
+            member=member,
+            status__in=[
+                PayoutRequest.Status.PENDING,
+                PayoutRequest.Status.APPROVED,
+            ],
+        ).aggregate(
+            total_count=Count("id"),
+            total_amount=Sum("amount"),
+        )
+
+        payload = {
+            "balance": balance,
+            "reserved_balance": reserved_balance,
+            "available_balance": available_balance,
+            "is_active": is_active,
+            "total_commission_credited": total_commission_credited,
+            "total_retail_profit_credited": total_retail_profit_credited,
+            "pending_payouts_count": payout_agg["total_count"] or 0,
+            "pending_payouts_total": payout_agg["total_amount"] or Decimal("0.00"),
+        }
+
+        return Response(
+            WalletSummarySerializer(payload).data,
+            status=status.HTTP_200_OK,
+        )
 
 
 class WalletTransactionsView(ListAPIView):

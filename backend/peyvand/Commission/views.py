@@ -7,7 +7,8 @@ from rest_framework.exceptions import NotFound, ValidationError as DRFValidation
 from rest_framework.generics import GenericAPIView, ListAPIView, RetrieveAPIView
 from rest_framework.response import Response
 
-from Commission.models import CommissionEntry, MonthlyCommissionCycle
+from django.db.models import Sum
+from Commission.models import CommissionEntry, MemberMonthlySnapshot, MonthlyCommissionCycle
 from Commission.permissions import IsCommissionAdmin
 from Commission.serializers import (
     CommissionCancelSerializer,
@@ -17,10 +18,12 @@ from Commission.serializers import (
     EligibleOrderVolumeSerializer,
     MemberMonthlySnapshotSerializer,
     MonthlyCommissionCycleSerializer,
+    PerformanceSeriesPointSerializer,
     VolumeSummarySerializer,
 )
 from Commission.services import (
     _get_effective_max_depth,
+    _period_datetime_bounds,
     calculate_member_total_commission,
     calculate_order_volume,
     calculate_period_volume,
@@ -626,5 +629,95 @@ class OrderVolumeDetailView(GenericAPIView):
 
         return Response(
             EligibleOrderVolumeSerializer(payload).data,
+            status=status.HTTP_200_OK,
+        )
+
+
+class PerformanceSeriesView(GenericAPIView):
+    """
+    Return the last N monthly cycles' PBV, total commission (non-cancelled),
+    and credited retail profit for the authenticated member's dashboard chart.
+    """
+
+    serializer_class = PerformanceSeriesPointSerializer
+    permission_classes = [IsApprovedActiveMember]
+
+    @extend_schema(
+        summary="Get monthly PBV, commission, and retail profit performance series",
+        parameters=[
+            OpenApiParameter(
+                name="months",
+                type=int,
+                required=False,
+                description="Number of recent cycles to return (1..12, default 6).",
+            ),
+        ],
+        responses={200: PerformanceSeriesPointSerializer(many=True)},
+    )
+    def get(self, request):
+        raw_months = request.query_params.get("months")
+        months = 6
+        if raw_months is not None and raw_months.strip() != "":
+            try:
+                months = int(raw_months.strip())
+            except ValueError:
+                raise DRFValidationError({"months": "months must be an integer."})
+            if not 1 <= months <= 12:
+                raise DRFValidationError({"months": "months must be between 1 and 12."})
+
+        member = request.user.member_profile
+        cycles = list(MonthlyCommissionCycle.objects.order_by("-period")[:months])
+        cycles.reverse()
+
+        if not cycles:
+            return Response([], status=status.HTTP_200_OK)
+
+        cycle_ids = [c.pk for c in cycles]
+        snapshots_by_cycle = dict(
+            MemberMonthlySnapshot.objects
+            .filter(member=member, cycle_id__in=cycle_ids)
+            .values_list("cycle_id", "personal_bv")
+        )
+        commissions_by_cycle = dict(
+            CommissionEntry.objects
+            .filter(member=member, cycle_id__in=cycle_ids)
+            .exclude(status=CommissionEntry.Status.CANCELLED)
+            .values("cycle_id")
+            .annotate(total=Sum("amount"))
+            .values_list("cycle_id", "total")
+        )
+
+        series = []
+        for cycle in cycles:
+            if cycle.pk in snapshots_by_cycle:
+                pbv = snapshots_by_cycle[cycle.pk]
+            else:
+                pbv = get_member_personal_volume(member=member, cycle=cycle)
+
+            commission_total = commissions_by_cycle.get(cycle.pk) or Decimal("0.00")
+
+            start_dt, end_dt = _period_datetime_bounds(cycle.period)
+            retail_profit = (
+                LedgerEntry.objects
+                .filter(
+                    wallet__member=member,
+                    entry_type=LedgerEntry.EntryType.CREDIT,
+                    source_type=LedgerEntry.SourceType.RETAIL_PROFIT,
+                    created_at__range=(start_dt, end_dt),
+                )
+                .aggregate(total=Sum("amount"))["total"]
+                or Decimal("0.00")
+            )
+
+            series.append({
+                "cycle_id": cycle.pk,
+                "period": cycle.period,
+                "pbv": pbv,
+                "commission": commission_total,
+                "retail_profit": retail_profit,
+            })
+
+        return Response(
+            PerformanceSeriesPointSerializer(series, many=True).data,
             status=status.HTTP_200_OK,
         )

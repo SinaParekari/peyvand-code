@@ -161,3 +161,14 @@ class PublicOrderCallbackResponseSerializer(serializers.Serializer):
     order_number = serializers.CharField(required=False, allow_blank=True)
     track_id = serializers.CharField(required=False, allow_blank=True)
     amount = serializers.CharField(required=False, allow_blank=True)
+
+
+class OrderSummarySerializer(serializers.Serializer):
+    total = serializers.IntegerField()
+    pending = serializers.IntegerField()
+    paid = serializers.IntegerField()
+    processing = serializers.IntegerField()
+    shipped = serializers.IntegerField()
+    delivered = serializers.IntegerField()
+    cancelled = serializers.IntegerField()
+    failed = serializers.IntegerField()

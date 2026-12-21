@@ -412,4 +412,26 @@ export const commissionApiService = {
       return { ok: false, status: parsed.status, message: parsed.message };
     }
   },
+
+  async getPerformanceSeries({ months = 6 } = {}) {
+    try {
+      const response = await apiClient.get('/commissions/performance/', {
+        params: { months },
+      });
+      const list = Array.isArray(response.data) ? response.data : [];
+      return {
+        ok: true,
+        series: list.map((item) => ({
+          cycleId: String(item.cycle_id ?? ''),
+          cycle: item.period || '',
+          pbv: Number(item.pbv ?? 0),
+          commission: Number(item.commission ?? 0),
+          retailProfit: Number(item.retail_profit ?? 0),
+        })),
+      };
+    } catch (error) {
+      const parsed = parseApiError(error, {}, 'خطا در دریافت روند عملکرد ماهانه.');
+      return { ok: false, status: parsed.status, message: parsed.message };
+    }
+  },
 };

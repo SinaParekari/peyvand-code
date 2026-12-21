@@ -3,6 +3,7 @@ from django.urls import path
 
 from .views import (
     MyWalletView,
+    WalletSummaryView,
     WalletTransactionsView,
     ZibalCallbackView,
     WalletTopUpListCreateView,
@@ -11,6 +12,7 @@ from .views import (
 
 urlpatterns = [
     path("me/", MyWalletView.as_view(), name="my-wallet"),
+    path("summary/", WalletSummaryView.as_view(), name="wallet-summary"),
     path(
         "transactions/",
         WalletTransactionsView.as_view(),

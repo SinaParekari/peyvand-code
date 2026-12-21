@@ -26,17 +26,32 @@ import CustomerFormModal from '../../components/customers/CustomerFormModal.jsx'
 import { useMemberApp } from '../../context/MemberAppContext.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
 import { networkApiService } from '../../services/networkApiService.js';
+import { walletApiService } from '../../services/walletApiService.js';
+import { orderApiService } from '../../services/orderApiService.js';
 import {
   COMMISSION_STATUS_LABELS,
   commissionApiService,
   normalizeVolumeSummary,
 } from '../../services/commissionApiService.js';
-import { MONTHLY_PERFORMANCE_SERIES } from '../../data/mock/financeNetworkData.js';
 import { formatNumber } from '../../utils/formatters.js';
 
 function CompactPerformanceChart({ series }) {
-  const maxCommission = Math.max(...series.map((s) => s.commission), 1);
-  const topScaleMillions = Math.ceil(maxCommission / 1000000);
+  if (!Array.isArray(series) || series.length === 0) {
+    return (
+      <div className="bg-white border border-[#E3E8F0] rounded-xl p-5 flex-1 flex flex-col justify-center">
+        <EmptyState
+          title="داده‌ای برای نمودار عملکرد ثبت نشده است"
+          description="پس از ایجاد و پردازش دوره‌های ماهانه، روند پورسانت، سود خرده‌فروشی و PBV اینجا نمایش داده می‌شود."
+        />
+      </div>
+    );
+  }
+
+  const maxValue = Math.max(
+    ...series.map((s) => Math.max(s.commission, s.retailProfit)),
+    1
+  );
+  const topScaleMillions = Math.max(1, Math.ceil(maxValue / 1000000));
   const scaleMax = topScaleMillions * 1000000;
 
   return (
@@ -74,7 +89,7 @@ function CompactPerformanceChart({ series }) {
           ))}
         </div>
 
-        <div className="grid grid-cols-6 gap-2 sm:gap-3 items-end h-44 pt-5 ps-9 border-b border-[#E3E8F0] relative z-10">
+        <div className={`grid gap-2 sm:gap-3 items-end h-44 pt-5 ps-9 border-b border-[#E3E8F0] relative z-10`} style={{ gridTemplateColumns: `repeat(${series.length}, minmax(0, 1fr))` }}>
           {series.map((item) => {
             const commH = Math.max(12, Math.round((item.commission / scaleMax) * 100));
             const retailH = Math.max(8, Math.round((item.retailProfit / scaleMax) * 100));
@@ -102,7 +117,7 @@ function CompactPerformanceChart({ series }) {
         </div>
       </div>
 
-      <div className="grid grid-cols-6 gap-2 sm:gap-3 ps-9 mt-2.5">
+      <div className="grid gap-2 sm:gap-3 ps-9 mt-2.5" style={{ gridTemplateColumns: `repeat(${series.length}, minmax(0, 1fr))` }}>
         {series.map((item) => (
           <div key={item.cycle} className="text-center">
             <p className="text-xs font-medium text-[#182230]">{item.cycle}</p>
@@ -124,6 +139,9 @@ export default function DashboardPage() {
 
   const [commissions, setCommissions] = useState([]);
   const [volumeSummary, setVolumeSummary] = useState(() => normalizeVolumeSummary(null));
+  const [walletSummary, setWalletSummary] = useState(null);
+  const [orderSummary, setOrderSummary] = useState(null);
+  const [performanceSeries, setPerformanceSeries] = useState([]);
   const [networkSummary, setNetworkSummary] = useState({
     directCount: 0,
     totalMembers: 0,
@@ -137,56 +155,62 @@ export default function DashboardPage() {
     Promise.all([
       commissionApiService.listCommissions({ page: 1 }),
       commissionApiService.getVolumeSummary(),
+      commissionApiService.getPerformanceSeries({ months: 6 }),
+      walletApiService.getSummary(),
+      orderApiService.getSummary(),
       networkApiService.getSummary(),
       networkApiService.getDownline(),
-    ]).then(([commRes, volRes, sumRes, dlRes]) => {
+    ]).then(([commRes, volRes, perfRes, walletRes, orderRes, sumRes, dlRes]) => {
       if (!active) return;
-      if (commRes.ok) {
-        setCommissions(commRes.results);
-      }
-      if (volRes.ok) {
-        setVolumeSummary(volRes.volume);
-      }
-      if (sumRes.ok) {
-        setNetworkSummary(sumRes.summary);
-      }
-      if (dlRes.ok) {
-        setDownlineEntries(dlRes.results);
-      }
+      if (commRes.ok) setCommissions(commRes.results);
+      if (volRes.ok) setVolumeSummary(volRes.volume);
+      if (perfRes.ok) setPerformanceSeries(perfRes.series);
+      if (walletRes.ok) setWalletSummary(walletRes.summary);
+      if (orderRes.ok) setOrderSummary(orderRes.summary);
+      if (sumRes.ok) setNetworkSummary(sumRes.summary);
+      if (dlRes.ok) setDownlineEntries(dlRes.results);
     });
     return () => {
       active = false;
     };
   }, []);
 
-  const totalCommissionCredited = useMemo(
-    () =>
-      transactions
-        .filter((tx) => tx.type === 'CREDIT' && tx.sourceType === 'COMMISSION')
-        .reduce((sum, tx) => sum + tx.amount, 0),
-    [transactions]
-  );
+  const totalCommissionCredited = useMemo(() => {
+    if (walletSummary) return walletSummary.totalCommissionCredited;
+    return transactions
+      .filter((tx) => tx.type === 'CREDIT' && tx.sourceType === 'COMMISSION')
+      .reduce((sum, tx) => sum + tx.amount, 0);
+  }, [walletSummary, transactions]);
 
-  const totalRetailProfitCredited = useMemo(
-    () =>
-      transactions
-        .filter((tx) => tx.type === 'CREDIT' && tx.sourceType === 'RETAIL_PROFIT')
-        .reduce((sum, tx) => sum + tx.amount, 0),
-    [transactions]
-  );
+  const totalRetailProfitCredited = useMemo(() => {
+    if (walletSummary) return walletSummary.totalRetailProfitCredited;
+    return transactions
+      .filter((tx) => tx.type === 'CREDIT' && tx.sourceType === 'RETAIL_PROFIT')
+      .reduce((sum, tx) => sum + tx.amount, 0);
+  }, [walletSummary, transactions]);
 
-  const pendingPayouts = useMemo(
-    () => payoutRequests.filter((p) => p.status === 'PENDING' || p.status === 'APPROVED'),
-    [payoutRequests]
-  );
+  const pendingPayoutsSummary = useMemo(() => {
+    if (walletSummary) {
+      return {
+        count: walletSummary.pendingPayoutsCount,
+        total: walletSummary.pendingPayoutsTotal,
+      };
+    }
+    const pending = payoutRequests.filter((p) => p.status === 'PENDING' || p.status === 'APPROVED');
+    return {
+      count: pending.length,
+      total: pending.reduce((s, p) => s + p.amount, 0),
+    };
+  }, [walletSummary, payoutRequests]);
 
   const salesStats = useMemo(() => {
+    if (orderSummary) return orderSummary;
     const total = orders.length;
     const pending = orders.filter((o) => o.status === 'PENDING').length;
     const delivered = orders.filter((o) => o.status === 'DELIVERED').length;
     const cancelled = orders.filter((o) => o.status === 'CANCELLED').length;
     return { total, pending, delivered, cancelled };
-  }, [orders]);
+  }, [orderSummary, orders]);
 
   const recentRegistrations = useMemo(() => {
     return [...downlineEntries]
@@ -213,7 +237,11 @@ export default function DashboardPage() {
     <div className="space-y-6">
       <PageHeader
         title={`سلام، ${profile.fullName}`}
-        subtitle="خلاصه عملکرد مالی، وضعیت شبکه و سفارش‌های دوره آبان ۱۴۰۵"
+        subtitle={
+          volumeSummary.period
+            ? `خلاصه عملکرد مالی، وضعیت شبکه و سفارش‌های دوره ${volumeSummary.period}`
+            : 'خلاصه عملکرد مالی، وضعیت شبکه و سفارش‌های شما'
+        }
         actions={
           <Link
             to="/orders/create"
@@ -284,7 +312,7 @@ export default function DashboardPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
           <StatCard
             label="موجودی فعلی کیف پول"
-            value={<MoneyDisplay amount={wallet.balance} size="lg" />}
+            value={<MoneyDisplay amount={walletSummary ? walletSummary.balance : wallet.balance} size="lg" />}
             subtext="قابل استفاده برای ثبت سفارش یا درخواست برداشت"
             icon={Wallet}
             accent="navy"
@@ -307,13 +335,13 @@ export default function DashboardPage() {
             label="درخواست‌های برداشت در انتظار"
             value={
               <span className="font-numeric">
-                {pendingPayouts.length}{' '}
+                {pendingPayoutsSummary.count}{' '}
                 <span className="text-xs font-normal text-[#64748B]">درخواست</span>
               </span>
             }
             subtext={
-              pendingPayouts.length > 0
-                ? `مجموع: ${formatNumber(pendingPayouts.reduce((s, p) => s + p.amount, 0))} تومان`
+              pendingPayoutsSummary.count > 0
+                ? `مجموع: ${formatNumber(pendingPayoutsSummary.total)} تومان`
                 : 'درخواست بازی ثبت نشده است'
             }
             icon={Clock}
@@ -408,7 +436,7 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          <CompactPerformanceChart series={MONTHLY_PERFORMANCE_SERIES} />
+          <CompactPerformanceChart series={performanceSeries} />
         </section>
       </div>
 
