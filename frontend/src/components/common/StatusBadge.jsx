@@ -21,6 +21,7 @@ const STATUS_MAP = {
   NOT_APPLICABLE: { label: 'غیرقابل اعمال', cls: 'bg-[#64748B]/10 text-[#64748B] border-[#E3E8F0]' },
 
   // Top-up & Payout statuses
+  SUCCESS: { label: 'موفق', cls: 'bg-[#159B76]/12 text-[#0E7458] border-[#159B76]/25' },
   COMPLETED: { label: 'تکمیل‌شده', cls: 'bg-[#159B76]/12 text-[#0E7458] border-[#159B76]/25' },
   VERIFIED: { label: 'تاییدشده', cls: 'bg-[#159B76]/12 text-[#0E7458] border-[#159B76]/25' },
   PENDING_VERIFICATION: { label: 'در انتظار تایید درگاه', cls: 'bg-[#E6A23C]/12 text-[#A56A0F] border-[#E6A23C]/25' },

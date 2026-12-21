@@ -1,3 +1,5 @@
+from urllib.parse import urlencode
+from django.http import HttpResponseRedirect
 from rest_framework.generics import ListAPIView, RetrieveAPIView
 from rest_framework.views import APIView
 from rest_framework.permissions import IsAuthenticated
@@ -67,48 +69,116 @@ class ZibalCallbackView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
 
+    def _build_frontend_redirect(
+        self,
+        *,
+        success: bool,
+        message: str,
+        track_id: str = "",
+        status_code: str = "",
+        topup_id: str = "",
+        amount: str = "",
+    ):
+        params = {
+            "verified": "1",
+            "success": "1" if success else "0",
+            "message": message,
+        }
+        if track_id:
+            params["trackId"] = str(track_id)
+        if status_code:
+            params["status"] = str(status_code)
+        if topup_id:
+            params["orderId"] = str(topup_id)
+        if amount:
+            params["amount"] = str(amount)
+
+        base_url = settings.FRONTEND_URL.rstrip("/")
+        return HttpResponseRedirect(
+            f"{base_url}/wallet/payments/zibal/callback?{urlencode(params)}"
+        )
+
     def get(self, request):
+        query_dict = request.query_params.dict()
+        track_id = query_dict.get("trackId", "")
+        zibal_status = query_dict.get("status", "")
+        order_id = query_dict.get("orderId", "")
+        wants_json = query_dict.get("format") == "json"
+
         try:
             result = handle_payment_callback(
                 gateway_name="ZIBAL",
-                payload=request.query_params.dict(),
+                payload=query_dict,
             )
 
+            payment = result.get("payment")
             if result["success"] and not result.get("already_processed"):
                 confirm_payment(
-                    payment=result["payment"],
+                    payment=payment,
                     verification_result=result["verification_result"],
                     actor=None,
                 )
 
-            return Response(
-                {
-                    "success": result["success"],
-                    "message": (
-                        "Payment successfully completed."
-                        if result["success"]
-                        else result.get(
-                            "message",
-                            "Payment was not successful.",
-                        )
-                    ),
-                },
-                status=status.HTTP_200_OK,
+            success = bool(result["success"])
+            message = (
+                "Payment successfully completed."
+                if success
+                else result.get("message", "Payment was not successful.")
+            )
+            topup_id = (
+                str(payment.wallet_top_up_id)
+                if payment and payment.wallet_top_up_id
+                else order_id
+            )
+            amount = str(payment.amount) if payment else ""
+
+            if wants_json:
+                return Response(
+                    {"success": success, "message": message},
+                    status=status.HTTP_200_OK,
+                )
+
+            return self._build_frontend_redirect(
+                success=success,
+                message=message,
+                track_id=track_id,
+                status_code=zibal_status,
+                topup_id=topup_id,
+                amount=amount,
             )
 
-        except ValidationError as exc:
-            return Response(
-                {"detail": exc.detail},
-                status=status.HTTP_400_BAD_REQUEST,
+        except (ValidationError, DjangoValidationError) as exc:
+            error_message = (
+                " ".join(str(m) for m in exc.messages)
+                if isinstance(exc, DjangoValidationError)
+                else str(exc.detail)
+            )
+            if wants_json:
+                return Response(
+                    {"detail": error_message},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            return self._build_frontend_redirect(
+                success=False,
+                message=error_message,
+                track_id=track_id,
+                status_code=zibal_status,
+                topup_id=order_id,
             )
 
         except Exception:
-            return Response(
-                {
-                    "success": False,
-                    "message": "Payment verification could not be completed.",
-                },
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            error_message = "Payment verification could not be completed."
+            if wants_json:
+                return Response(
+                    {"success": False, "message": error_message},
+                    status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                )
+            return self._build_frontend_redirect(
+                success=False,
+                message=error_message,
+                track_id=track_id,
+                status_code=zibal_status,
+                topup_id=order_id,
             )
 
 

@@ -176,6 +176,11 @@ ZIBAL_CALLBACK_URL = env(
     "ZIBAL_CALLBACK_URL",
     default="http://127.0.0.1:8000/api/wallet/payments/zibal/callback/",
 )
+
+FRONTEND_URL = env(
+    "FRONTEND_URL",
+    default="http://localhost:3000",
+)
 # Internationalization
 # https://docs.djangoproject.com/en/6.1/topics/i18n/
 

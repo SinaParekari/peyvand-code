@@ -1,9 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ShieldCheck } from 'lucide-react';
+import { RefreshCw, ShieldCheck } from 'lucide-react';
 import PageHeader from '../../components/layout/PageHeader.jsx';
 import DataTable from '../../components/tables/DataTable.jsx';
 import StatusBadge from '../../components/common/StatusBadge.jsx';
+import { AuthAlert } from '../../components/auth/AuthFormElements.jsx';
 import { MoneyDisplay, WalletBalanceCard } from '../../components/common/MoneyDisplay.jsx';
 import { FormSelect, SearchInput, DateRangeFilter } from '../../components/forms/FormControls.jsx';
 import { useMemberApp } from '../../context/MemberAppContext.jsx';
@@ -15,12 +16,23 @@ const SOURCE_LABELS = {
   RETAIL_PROFIT: 'سود خرده‌فروشی سفارش',
   WALLET_TOP_UP: 'شارژ کیف پول',
   ORDER_PAYMENT: 'پرداخت سفارش از کیف پول',
+  ORDER_REFUND: 'بازگشت وجه سفارش',
   PAYOUT: 'تسویه برداشت وجه',
+  PAYOUT_REFUND: 'بازگشت وجه برداشت ناموفق',
+  ADJUSTMENT: 'تعدیل موجودی',
 };
 
 export default function WalletPage() {
   const navigate = useNavigate();
-  const { wallet, transactions, payoutRequests } = useMemberApp();
+  const {
+    wallet,
+    walletError,
+    fetchWallet,
+    transactions,
+    transactionsLoading,
+    transactionsError,
+    fetchTransactions,
+  } = useMemberApp();
 
   const [typeFilter, setTypeFilter] = useState('ALL');
   const [sourceFilter, setSourceFilter] = useState('ALL');
@@ -28,25 +40,28 @@ export default function WalletPage() {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
 
-  const pendingPayoutAmount = useMemo(
-    () =>
-      payoutRequests
-        .filter((p) => p.status === 'PENDING' || p.status === 'APPROVED')
-        .reduce((sum, p) => sum + p.amount, 0),
-    [payoutRequests]
-  );
+  useEffect(() => {
+    fetchWallet();
+    fetchTransactions();
+  }, [fetchWallet, fetchTransactions]);
 
   const filteredTransactions = useMemo(() => {
     const q = search.trim().toLowerCase();
     return transactions.filter((tx) => {
       if (typeFilter !== 'ALL' && tx.type !== typeFilter) return false;
       if (sourceFilter !== 'ALL' && tx.sourceType !== sourceFilter) return false;
-      if (monthFilter && !tx.createdAt.startsWith(monthFilter)) return false;
+      if (
+        monthFilter &&
+        !tx.createdAt.startsWith(monthFilter) &&
+        !(tx.createdAtRaw || '').startsWith(monthFilter)
+      ) {
+        return false;
+      }
       if (q) {
         return (
           tx.id.toLowerCase().includes(q) ||
-          tx.description.toLowerCase().includes(q) ||
-          (tx.sourceRef || '').toLowerCase().includes(q)
+          (tx.description || '').toLowerCase().includes(q) ||
+          String(tx.sourceId || '').toLowerCase().includes(q)
         );
       }
       return true;
@@ -60,10 +75,10 @@ export default function WalletPage() {
   const columns = [
     {
       key: 'id',
-      label: 'شناسه تراکنش',
+      label: 'شناسه',
       render: (row) => (
         <span className="font-numeric text-xs font-medium text-[#152238]" dir="ltr">
-          {row.id}
+          #{row.id}
         </span>
       ),
     },
@@ -103,7 +118,7 @@ export default function WalletPage() {
       label: 'شرح تراکنش',
       render: (row) => (
         <span className="text-xs text-[#64748B] max-w-xs block truncate" title={row.description}>
-          {row.description}
+          {row.description || '—'}
         </span>
       ),
     },
@@ -121,12 +136,52 @@ export default function WalletPage() {
         subtitle="موجودی واقعی ثبت‌شده در کیف پول عضو و دفتر کل تاریخچه تراکنش‌های مالی."
       />
 
+      {walletError && (
+        <div className="space-y-2">
+          <AuthAlert
+            variant="error"
+            title="خطا در دریافت اطلاعات کیف پول"
+            message={walletError}
+          />
+          <button
+            type="button"
+            onClick={fetchWallet}
+            className="h-9 px-4 rounded-lg bg-white border border-[#E3E8F0] hover:bg-[#F5F7FB] text-xs font-medium text-[#182230] inline-flex items-center gap-1.5"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>تلاش مجدد</span>
+          </button>
+        </div>
+      )}
+
       <WalletBalanceCard
         balance={wallet.balance}
-        pendingPayoutAmount={pendingPayoutAmount}
+        pendingPayoutAmount={wallet.reservedBalance}
         onTopUp={() => navigate('/wallet/top-up')}
         onRequestPayout={() => navigate('/payouts')}
       />
+
+      {/* Available vs Reserved Breakdown */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="bg-white border border-[#E3E8F0] rounded-xl p-4">
+          <span className="text-xs text-[#64748B] block">موجودی کل</span>
+          <div className="mt-1.5">
+            <MoneyDisplay amount={wallet.balance} size="md" />
+          </div>
+        </div>
+        <div className="bg-white border border-[#E3E8F0] rounded-xl p-4">
+          <span className="text-xs text-[#64748B] block">مبلغ رزروشده (برداشت‌های در انتظار)</span>
+          <div className="mt-1.5">
+            <MoneyDisplay amount={wallet.reservedBalance} size="md" tone="warning" />
+          </div>
+        </div>
+        <div className="bg-white border border-[#E3E8F0] rounded-xl p-4">
+          <span className="text-xs text-[#64748B] block">موجودی قابل استفاده / برداشت</span>
+          <div className="mt-1.5">
+            <MoneyDisplay amount={wallet.availableBalance} size="md" tone="success" />
+          </div>
+        </div>
+      </div>
 
       {/* Immutable Ledger Notice */}
       <div className="bg-white border border-[#E3E8F0] rounded-xl p-4 flex items-start gap-2.5 text-xs text-[#64748B]">
@@ -185,7 +240,10 @@ export default function WalletPage() {
               { value: 'RETAIL_PROFIT', label: 'سود خرده‌فروشی سفارش' },
               { value: 'WALLET_TOP_UP', label: 'شارژ کیف پول' },
               { value: 'ORDER_PAYMENT', label: 'پرداخت سفارش از کیف پول' },
+              { value: 'ORDER_REFUND', label: 'بازگشت وجه سفارش' },
               { value: 'PAYOUT', label: 'تسویه برداشت وجه' },
+              { value: 'PAYOUT_REFUND', label: 'بازگشت وجه برداشت ناموفق' },
+              { value: 'ADJUSTMENT', label: 'تعدیل موجودی' },
             ]}
           />
           <DateRangeFilter
@@ -198,19 +256,38 @@ export default function WalletPage() {
         </div>
       </div>
 
-      <DataTable
-        columns={columns}
-        data={pagedData}
-        emptyTitle="تراکنشی با این فیلتر یافت نشد"
-        emptyDescription="فیلتر نوع تراکنش، منبع یا دوره زمانی را تغییر دهید."
-        pagination={{
-          currentPage: safePage,
-          totalPages,
-          totalItems: filteredTransactions.length,
-          pageSize: PAGE_SIZE,
-          onPageChange: setPage,
-        }}
-      />
+      {transactionsError && !transactionsLoading ? (
+        <div className="space-y-3">
+          <AuthAlert
+            variant="error"
+            title="خطا در دریافت تراکنش‌های کیف پول"
+            message={transactionsError}
+          />
+          <button
+            type="button"
+            onClick={fetchTransactions}
+            className="h-9 px-4 rounded-lg bg-white border border-[#E3E8F0] hover:bg-[#F5F7FB] text-xs font-medium text-[#182230] inline-flex items-center gap-1.5"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>تلاش مجدد</span>
+          </button>
+        </div>
+      ) : (
+        <DataTable
+          columns={columns}
+          data={pagedData}
+          loading={transactionsLoading}
+          emptyTitle="تراکنشی با این فیلتر یافت نشد"
+          emptyDescription="فیلتر نوع تراکنش، منبع یا دوره زمانی را تغییر دهید."
+          pagination={{
+            currentPage: safePage,
+            totalPages,
+            totalItems: filteredTransactions.length,
+            pageSize: PAGE_SIZE,
+            onPageChange: setPage,
+          }}
+        />
+      )}
     </div>
   );
 }

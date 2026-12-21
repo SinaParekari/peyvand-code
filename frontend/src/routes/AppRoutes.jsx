@@ -13,6 +13,9 @@ import CommissionsPage from '../pages/commissions/CommissionsPage.jsx';
 import RankPage from '../pages/rank/RankPage.jsx';
 import WalletPage from '../pages/wallet/WalletPage.jsx';
 import WalletTopUpPage from '../pages/wallet/WalletTopUpPage.jsx';
+import WalletTopUpDetailPage from '../pages/wallet/WalletTopUpDetailPage.jsx';
+import WalletTopUpPaymentPage from '../pages/wallet/WalletTopUpPaymentPage.jsx';
+import ZibalCallbackPage from '../pages/wallet/ZibalCallbackPage.jsx';
 import PayoutsPage from '../pages/payouts/PayoutsPage.jsx';
 import ProfilePage from '../pages/profile/ProfilePage.jsx';
 import NotFoundPage from '../pages/NotFoundPage.jsx';
@@ -34,6 +37,7 @@ export default function AppRoutes() {
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route path="/staff/dashboard" element={<StaffRedirectNoticePage />} />
+      <Route path="/wallet/payments/zibal/callback" element={<ZibalCallbackPage />} />
 
       {/* Existing Authenticated Member Panel Routes */}
       <Route element={<MemberLayout />}>
@@ -49,6 +53,8 @@ export default function AppRoutes() {
         <Route path="rank" element={<RankPage />} />
         <Route path="wallet" element={<WalletPage />} />
         <Route path="wallet/top-up" element={<WalletTopUpPage />} />
+        <Route path="wallet/top-up/:topupId/pay" element={<WalletTopUpPaymentPage />} />
+        <Route path="wallet/top-up/:topupId" element={<WalletTopUpDetailPage />} />
         <Route path="payouts" element={<PayoutsPage />} />
         <Route path="profile" element={<ProfilePage />} />
         <Route path="profile/change-password" element={<ChangePasswordPage />} />

@@ -124,6 +124,22 @@ export default function DashboardPage() {
 
   const networkStats = useMemo(() => countNetworkSubtree(networkTree), [networkTree]);
 
+  const totalCommissionCredited = useMemo(
+    () =>
+      transactions
+        .filter((tx) => tx.type === 'CREDIT' && tx.sourceType === 'COMMISSION')
+        .reduce((sum, tx) => sum + tx.amount, 0),
+    [transactions]
+  );
+
+  const totalRetailProfitCredited = useMemo(
+    () =>
+      transactions
+        .filter((tx) => tx.type === 'CREDIT' && tx.sourceType === 'RETAIL_PROFIT')
+        .reduce((sum, tx) => sum + tx.amount, 0),
+    [transactions]
+  );
+
   const pendingPayouts = useMemo(
     () => payoutRequests.filter((p) => p.status === 'PENDING' || p.status === 'APPROVED'),
     [payoutRequests]
@@ -242,15 +258,15 @@ export default function DashboardPage() {
             accent="navy"
           />
           <StatCard
-            label="مجموع پورسانت آخرین دوره نهایی‌شده"
-            value={<MoneyDisplay amount={wallet.latestFinalizedCommission} size="lg" tone="royal" />}
-            subtext="چرخه آبان ۱۴۰۵ · واریزشده به کیف پول"
+            label="مجموع پورسانت واریزشده به کیف پول"
+            value={<MoneyDisplay amount={totalCommissionCredited} size="lg" tone="royal" />}
+            subtext="بر اساس دفتر کل تراکنش‌های کیف پول"
             icon={Percent}
             accent="royal"
           />
           <StatCard
             label="کل سود خرده‌فروشی واریزشده به کیف پول"
-            value={<MoneyDisplay amount={wallet.totalRetailProfitCredited} size="lg" tone="success" />}
+            value={<MoneyDisplay amount={totalRetailProfitCredited} size="lg" tone="success" />}
             subtext="حاصل از سفارش‌های تحویل‌شده با لینک پرداخت عمومی"
             icon={TrendingUp}
             accent="success"
@@ -422,41 +438,48 @@ export default function DashboardPage() {
           )}
 
           {activityTab === 'transactions' && (
-            <div className="overflow-x-auto">
-              <table className="w-full text-start border-collapse">
-                <thead>
-                  <tr className="border-b border-[#E3E8F0] text-xs text-[#64748B]">
-                    <th className="pb-2.5 text-start font-semibold">شناسه تراکنش</th>
-                    <th className="pb-2.5 text-start font-semibold">نوع</th>
-                    <th className="pb-2.5 text-start font-semibold">شرح</th>
-                    <th className="pb-2.5 text-start font-semibold">مبلغ</th>
-                    <th className="pb-2.5 text-start font-semibold">تاریخ</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#E3E8F0] text-sm">
-                  {transactions.slice(0, 5).map((tx) => (
-                    <tr key={tx.id} className="hover:bg-[#F5F7FB]/60">
-                      <td className="py-3 font-numeric text-xs text-[#64748B]" dir="ltr">
-                        {tx.id}
-                      </td>
-                      <td className="py-3">
-                        <StatusBadge status={tx.type} />
-                      </td>
-                      <td className="py-3 text-[#182230] max-w-md truncate">{tx.description}</td>
-                      <td className="py-3">
-                        <MoneyDisplay
-                          amount={tx.type === 'CREDIT' ? tx.amount : -tx.amount}
-                          showSign
-                          size="sm"
-                          tone={tx.type === 'CREDIT' ? 'success' : 'danger'}
-                        />
-                      </td>
-                      <td className="py-3 font-numeric text-xs text-[#64748B]">{tx.createdAt}</td>
+            transactions.length === 0 ? (
+              <EmptyState
+                title="هنوز تراکنشی ثبت نشده است"
+                description="پس از شارژ کیف پول، واریز پورسانت یا سود خرده‌فروشی، تراکنش‌ها اینجا نمایش داده می‌شوند."
+              />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-start border-collapse">
+                  <thead>
+                    <tr className="border-b border-[#E3E8F0] text-xs text-[#64748B]">
+                      <th className="pb-2.5 text-start font-semibold">شناسه تراکنش</th>
+                      <th className="pb-2.5 text-start font-semibold">نوع</th>
+                      <th className="pb-2.5 text-start font-semibold">شرح</th>
+                      <th className="pb-2.5 text-start font-semibold">مبلغ</th>
+                      <th className="pb-2.5 text-start font-semibold">تاریخ</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-[#E3E8F0] text-sm">
+                    {transactions.slice(0, 5).map((tx) => (
+                      <tr key={tx.id} className="hover:bg-[#F5F7FB]/60">
+                        <td className="py-3 font-numeric text-xs text-[#64748B]" dir="ltr">
+                          #{tx.id}
+                        </td>
+                        <td className="py-3">
+                          <StatusBadge status={tx.type} />
+                        </td>
+                        <td className="py-3 text-[#182230] max-w-md truncate">{tx.description}</td>
+                        <td className="py-3">
+                          <MoneyDisplay
+                            amount={tx.type === 'CREDIT' ? tx.amount : -tx.amount}
+                            showSign
+                            size="sm"
+                            tone={tx.type === 'CREDIT' ? 'success' : 'danger'}
+                          />
+                        </td>
+                        <td className="py-3 font-numeric text-xs text-[#64748B]">{tx.createdAt}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
           )}
 
           {activityTab === 'commissions' && (

@@ -25,6 +25,22 @@ const ROUTE_TITLES = [
   { pattern: /^\/referral$/, crumbs: [{ label: 'معرفی و دعوت', to: '/referral' }] },
   { pattern: /^\/commissions$/, crumbs: [{ label: 'پورسانت‌ها', to: '/commissions' }] },
   { pattern: /^\/rank$/, crumbs: [{ label: 'رتبه من', to: '/rank' }] },
+  {
+    pattern: /^\/wallet\/top-up\/.+\/pay$/,
+    crumbs: [
+      { label: 'کیف پول', to: '/wallet' },
+      { label: 'شارژ کیف پول', to: '/wallet/top-up' },
+      { label: 'انتقال به درگاه پرداخت' },
+    ],
+  },
+  {
+    pattern: /^\/wallet\/top-up\/.+$/,
+    crumbs: [
+      { label: 'کیف پول', to: '/wallet' },
+      { label: 'شارژ کیف پول', to: '/wallet/top-up' },
+      { label: 'جزئیات درخواست شارژ' },
+    ],
+  },
   { pattern: /^\/wallet\/top-up$/, crumbs: [{ label: 'کیف پول', to: '/wallet' }, { label: 'شارژ کیف پول' }] },
   { pattern: /^\/wallet$/, crumbs: [{ label: 'کیف پول', to: '/wallet' }] },
   { pattern: /^\/payouts$/, crumbs: [{ label: 'برداشت‌ها', to: '/payouts' }] },

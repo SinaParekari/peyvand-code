@@ -237,11 +237,53 @@ function translateDrfMessage(message) {
       'هر محصول فقط یک بار می‌تواند در سفارش ثبت شود.',
     'Invalid payment method.':
       'روش پرداخت انتخاب‌شده معتبر نیست.',
+    'Wallet not found.':
+      'کیف پول عضو یافت نشد.',
+    'Wallet is not active.':
+      'کیف پول شما در حال حاضر غیرفعال است.',
+    'Wallet is inactive.':
+      'کیف پول شما در حال حاضر غیرفعال است.',
+    'Could not initiate payment.':
+      'امکان ایجاد درخواست پرداخت در درگاه زیبال وجود ندارد.',
+    'Payment status is being checked.':
+      'وضعیت پرداخت در حال بررسی است. لطفاً چند لحظه بعد سابقه شارژ را بررسی کنید.',
+    'Payment verification could not be completed.':
+      'تأیید تراکنش پرداخت با درگاه انجام نشد.',
+    'Missing Zibal trackId.':
+      'شناسه پیگیری درگاه زیبال (trackId) در درخواست موجود نیست.',
+    'Invalid Zibal trackId.':
+      'شناسه پیگیری درگاه زیبال (trackId) نامعتبر است.',
+    'Payment attempt not found.':
+      'رکورد تلاش پرداخت مرتبط با این شناسه یافت نشد.',
+    'Payment is not pending.':
+      'این تراکنش در وضعیت در انتظار پرداخت قرار ندارد.',
+    'Gateway callback does not indicate success.':
+      'پرداخت در درگاه زیبال تکمیل نشده یا لغو شده است.',
+    'Payment successfully completed.':
+      'پرداخت با موفقیت تأیید و مبلغ به کیف پول شما واریز شد.',
+    'You must register an IBAN before requesting a payout.':
+      'پیش از ثبت درخواست برداشت، باید شماره شبای بانکی (IBAN) در پروفایل عضویت شما ثبت شده باشد.',
+    'Insufficient available wallet balance.':
+      'موجودی قابل برداشت کیف پول شما برای این مبلغ کافی نیست.',
+    'No active MLM configuration was found.':
+      'تنظیمات فعال سیستم برای حداقل مبلغ برداشت یافت نشد.',
+    'Payout amount must be greater than zero.':
+      'مبلغ درخواست برداشت باید بیشتر از صفر باشد.',
+    'Invalid payout amount.':
+      'مبلغ واردشده برای برداشت نامعتبر است.',
+    'You can only create payout requests for yourself.':
+      'ثبت درخواست برداشت فقط برای حساب کاربری خودتان مجاز است.',
   };
 
   if (exactMap[msg]) return exactMap[msg];
 
   const lower = msg.toLowerCase();
+  if (lower.startsWith('minimum payout amount is')) {
+    const numPart = msg.replace(/[^0-9.]/g, '');
+    return numPart
+      ? `حداقل مبلغ مجاز برای درخواست برداشت ${Number(numPart).toLocaleString('en-US')} است.`
+      : 'مبلغ واردشده کمتر از حداقل مجاز برداشت است.';
+  }
   if (lower.includes('cannot change order status')) {
     return 'در وضعیت فعلی سفارش امکان انجام این تغییر وجود ندارد.';
   }

@@ -150,7 +150,8 @@ export default function CreateOrderPage() {
     () => getProfitSettlementForPaymentMethod(paymentMethod),
     [paymentMethod]
   );
-  const walletSufficient = canMemberPayWithWallet(totals.totalMemberPrice, wallet.balance);
+  const walletAvailable = Number(wallet.availableBalance ?? wallet.balance ?? 0);
+  const walletSufficient = canMemberPayWithWallet(totals.totalMemberPrice, walletAvailable);
 
   const handleAddProduct = (product) => {
     setCartItems((prev) => {
@@ -595,8 +596,8 @@ export default function CreateOrderPage() {
               ]}
               highlightNote={
                 walletSufficient
-                  ? `موجودی فعلی کیف پول شما (${wallet.balance.toLocaleString('en-US')} تومان) برای پرداخت قیمت عضو کافی است.`
-                  : `هشدار: موجودی فعلی کیف پول شما (${wallet.balance.toLocaleString('en-US')} تومان) از مبلغ عضو (${totals.totalMemberPrice.toLocaleString('en-US')} تومان) کمتر است.`
+                  ? `موجودی قابل استفاده کیف پول شما (${walletAvailable.toLocaleString('en-US')} تومان) برای پرداخت قیمت عضو کافی است.`
+                  : `هشدار: موجودی قابل استفاده کیف پول شما (${walletAvailable.toLocaleString('en-US')} تومان) از مبلغ عضو (${totals.totalMemberPrice.toLocaleString('en-US')} تومان) کمتر است.`
               }
             />
 

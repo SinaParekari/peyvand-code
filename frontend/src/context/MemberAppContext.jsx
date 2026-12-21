@@ -1,20 +1,19 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { INITIAL_MEMBER_PROFILE, INITIAL_NOTIFICATIONS } from '../data/mock/memberData.js';
-import {
-  INITIAL_PAYOUT_REQUESTS,
-  INITIAL_TOP_UP_REQUESTS,
-  INITIAL_WALLET,
-  INITIAL_WALLET_TRANSACTIONS,
-} from '../data/mock/financeNetworkData.js';
-import {
-  payoutService,
-  walletService,
-} from '../services/memberServices.js';
 import { customerApiService } from '../services/customerApiService.js';
 import { orderApiService } from '../services/orderApiService.js';
+import { walletApiService } from '../services/walletApiService.js';
+import { payoutApiService } from '../services/payoutApiService.js';
 import { authService } from '../services/authService.js';
 import { setAuthFailureHandler } from '../services/apiClient.js';
 import { USER_ROLES, evaluateMemberAccess } from '../utils/authValidators.js';
+
+const EMPTY_WALLET = {
+  balance: 0,
+  reservedBalance: 0,
+  availableBalance: 0,
+  isActive: true,
+};
 
 const MemberAppContext = createContext(null);
 
@@ -65,10 +64,16 @@ export function MemberAppProvider({ children }) {
   const [orders, setOrders] = useState([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [ordersError, setOrdersError] = useState('');
-  const [wallet] = useState(INITIAL_WALLET);
-  const [transactions] = useState(INITIAL_WALLET_TRANSACTIONS);
-  const [topUpRequests, setTopUpRequests] = useState(INITIAL_TOP_UP_REQUESTS);
-  const [payoutRequests, setPayoutRequests] = useState(INITIAL_PAYOUT_REQUESTS);
+  const [wallet, setWallet] = useState(EMPTY_WALLET);
+  const [walletLoading, setWalletLoading] = useState(false);
+  const [walletError, setWalletError] = useState('');
+  const [transactions, setTransactions] = useState([]);
+  const [transactionsLoading, setTransactionsLoading] = useState(false);
+  const [transactionsError, setTransactionsError] = useState('');
+  const [topUpRequests, setTopUpRequests] = useState([]);
+  const [payoutRequests, setPayoutRequests] = useState([]);
+  const [payoutsLoading, setPayoutsLoading] = useState(false);
+  const [payoutsError, setPayoutsError] = useState('');
   const [authUser, setAuthUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(() => authService.hasStoredSession());
   const [loggedOut, setLoggedOut] = useState(() => !authService.hasStoredSession());
@@ -90,6 +95,73 @@ export function MemberAppProvider({ children }) {
     setCustomersError('');
     setOrders([]);
     setOrdersError('');
+    setWallet(EMPTY_WALLET);
+    setWalletError('');
+    setTransactions([]);
+    setTransactionsError('');
+    setTopUpRequests([]);
+    setPayoutRequests([]);
+    setPayoutsError('');
+  }, []);
+
+  const fetchWallet = useCallback(async () => {
+    if (!authService.hasStoredSession()) {
+      setWallet(EMPTY_WALLET);
+      return { ok: false, wallet: null };
+    }
+    setWalletLoading(true);
+    setWalletError('');
+    try {
+      const result = await walletApiService.getMyWallet();
+      if (result.ok && result.wallet) {
+        setWallet(result.wallet);
+      } else {
+        setWalletError(result.message || 'خطا در دریافت اطلاعات کیف پول.');
+      }
+      return result;
+    } finally {
+      setWalletLoading(false);
+    }
+  }, []);
+
+  const fetchTransactions = useCallback(async () => {
+    if (!authService.hasStoredSession()) {
+      setTransactions([]);
+      return { ok: false, results: [], count: 0 };
+    }
+    setTransactionsLoading(true);
+    setTransactionsError('');
+    try {
+      const result = await walletApiService.listAllTransactions();
+      if (result.ok) {
+        setTransactions(result.results);
+      } else {
+        setTransactionsError(result.message || 'خطا در دریافت تراکنش‌های کیف پول.');
+      }
+      return result;
+    } finally {
+      setTransactionsLoading(false);
+    }
+  }, []);
+
+  const fetchPayouts = useCallback(async () => {
+    if (!authService.hasStoredSession()) {
+      setPayoutRequests([]);
+      return { ok: false, results: [], count: 0 };
+    }
+    setPayoutsLoading(true);
+    setPayoutsError('');
+    try {
+      const result = await payoutApiService.listAllPayouts();
+      if (result.ok) {
+        setPayoutRequests(result.results);
+      } else {
+        setPayoutsError(result.message || 'خطا در دریافت درخواست‌های برداشت.');
+      }
+      return result;
+    } finally {
+      setPayoutsLoading(false);
+    }
   }, []);
 
   const fetchOrders = useCallback(async () => {
@@ -177,6 +249,13 @@ export function MemberAppProvider({ children }) {
       setCustomersError('');
       setOrders([]);
       setOrdersError('');
+      setWallet(EMPTY_WALLET);
+      setWalletError('');
+      setTransactions([]);
+      setTransactionsError('');
+      setTopUpRequests([]);
+      setPayoutRequests([]);
+      setPayoutsError('');
     });
     return () => setAuthFailureHandler(null);
   }, []);
@@ -198,9 +277,12 @@ export function MemberAppProvider({ children }) {
       if (access.allowed) {
         fetchCustomers({ limit: 100, offset: 0 });
         fetchOrders();
+        fetchWallet();
+        fetchTransactions();
+        fetchPayouts();
       }
     }
-  }, [authUser, fetchCustomers, fetchOrders]);
+  }, [authUser, fetchCustomers, fetchOrders, fetchWallet, fetchTransactions, fetchPayouts]);
 
   const addCustomer = useCallback(
     async (payload) => {
@@ -250,23 +332,28 @@ export function MemberAppProvider({ children }) {
     [fetchOrders]
   );
 
-  const createTopUpRequest = useCallback((amount) => {
-    let created = null;
-    setTopUpRequests((prev) => {
-      created = walletService.createPendingTopUpRequest(amount, prev.length);
-      return [created, ...prev];
-    });
-    return created;
-  }, []);
+  const createTopUpRequest = useCallback(
+    async (amount) => {
+      const result = await walletApiService.createTopUp(amount);
+      if (result.ok) {
+        await fetchWallet();
+      }
+      return result;
+    },
+    [fetchWallet]
+  );
 
-  const createPayoutRequest = useCallback((payload) => {
-    let created = null;
-    setPayoutRequests((prev) => {
-      created = payoutService.createPendingPayoutRequest(payload, prev.length);
-      return [created, ...prev];
-    });
-    return created;
-  }, []);
+  const createPayoutRequest = useCallback(
+    async (payload) => {
+      const amount = typeof payload === 'object' ? payload.amount : payload;
+      const result = await payoutApiService.createPayout(amount);
+      if (result.ok) {
+        await Promise.all([fetchWallet(), fetchPayouts()]);
+      }
+      return result;
+    },
+    [fetchWallet, fetchPayouts]
+  );
 
   const updateProfile = useCallback(
     async (payload) => {
@@ -324,9 +411,18 @@ export function MemberAppProvider({ children }) {
       ordersError,
       fetchOrders,
       wallet,
+      walletLoading,
+      walletError,
+      fetchWallet,
       transactions,
+      transactionsLoading,
+      transactionsError,
+      fetchTransactions,
       topUpRequests,
       payoutRequests,
+      payoutsLoading,
+      payoutsError,
+      fetchPayouts,
       authUser,
       authLoading,
       isAuthenticated: Boolean(authUser),
@@ -356,9 +452,18 @@ export function MemberAppProvider({ children }) {
       ordersError,
       fetchOrders,
       wallet,
+      walletLoading,
+      walletError,
+      fetchWallet,
       transactions,
+      transactionsLoading,
+      transactionsError,
+      fetchTransactions,
       topUpRequests,
       payoutRequests,
+      payoutsLoading,
+      payoutsError,
+      fetchPayouts,
       authUser,
       authLoading,
       loggedOut,
