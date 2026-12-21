@@ -49,6 +49,7 @@ function mergeUserIntoProfile(prevProfile, user) {
     email: user.email || '',
     city: user.city || '',
     address: user.address || '',
+    iban: mp?.iban || user.iban || '',
     accountStatus: mp?.membership_status || prevProfile.accountStatus,
     registrationDate: formatPersianDate(mp?.created_at) || prevProfile.registrationDate,
     role: user.role,
@@ -362,6 +363,7 @@ export function MemberAppProvider({ children }) {
       const email = String(payload.email || '').trim();
       const city = String(payload.city || '').trim();
       const address = String(payload.address || '').trim();
+      const iban = String(payload.iban || '').replace(/\s+/g, '').toUpperCase();
 
       const result = await authService.updateCurrentUser({
         first_name: firstName,
@@ -369,6 +371,7 @@ export function MemberAppProvider({ children }) {
         email,
         city,
         address,
+        iban: iban || null,
       });
 
       if (!result.ok) {
@@ -386,6 +389,7 @@ export function MemberAppProvider({ children }) {
           email,
           city,
           address,
+          iban,
         }));
       }
 

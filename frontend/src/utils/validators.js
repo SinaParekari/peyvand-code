@@ -104,5 +104,9 @@ export function validateProfileForm(values) {
   if (values.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(values.email).trim())) {
     errors.email = 'آدرس ایمیل معتبر وارد کنید.';
   }
+  const iban = normalizePersianDigits(values.iban || '').replace(/\s+/g, '').toUpperCase();
+  if (iban && !/^IR\d{24}$/.test(iban)) {
+    errors.iban = 'شماره شبا باید ۲۶ کاراکتر با پیشوند IR و ۲۴ رقم باشد.';
+  }
   return errors;
 }

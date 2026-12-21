@@ -63,6 +63,7 @@ export function normalizeApiUser(apiUser) {
     approvalStatus: mp?.approval_status || null,
     membershipStatus: mp?.membership_status || null,
     treeDepth: mp?.tree_depth ?? null,
+    iban: mp?.iban || '',
     createdAt: mp?.created_at || null,
   };
 }
@@ -79,13 +80,18 @@ export const authService = {
 
   async updateCurrentUser(payload) {
     try {
-      const response = await apiClient.patch('/auth/me/', {
+      const body = {
         first_name: payload.first_name,
         last_name: payload.last_name,
         email: payload.email,
         address: payload.address,
         city: payload.city,
-      });
+      };
+      if (Object.prototype.hasOwnProperty.call(payload, 'iban')) {
+        const cleanedIban = String(payload.iban ?? '').replace(/\s+/g, '').toUpperCase();
+        body.iban = cleanedIban || null;
+      }
+      const response = await apiClient.patch('/auth/me/', body);
       return {
         ok: true,
         data: response.data,

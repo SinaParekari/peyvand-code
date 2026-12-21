@@ -19,6 +19,7 @@ export default function ProfilePage() {
     email: profile.email || '',
     city: profile.city || '',
     address: profile.address || '',
+    iban: profile.iban || '',
   });
   const [profileErrors, setProfileErrors] = useState({});
   const [profileFeedback, setProfileFeedback] = useState(null);
@@ -45,6 +46,7 @@ export default function ProfilePage() {
       email: profile.email || '',
       city: profile.city || '',
       address: profile.address || '',
+      iban: profile.iban || '',
     });
   }, [profile]);
 
@@ -69,6 +71,7 @@ export default function ProfilePage() {
           email: 'email',
           city: 'city',
           address: 'address',
+          iban: 'iban',
         };
         const mappedErrors = {};
         if (result.fieldErrors) {
@@ -265,6 +268,26 @@ export default function ProfilePage() {
                 disabled={profileLoading}
               />
             </div>
+
+            <FormInput
+              id="profile-iban"
+              name="iban"
+              label="شماره شبا (IBAN)"
+              dir="ltr"
+              maxLength={32}
+              placeholder="IR000000000000000000000000"
+              hint="۲۶ کاراکتر با پیشوند IR و ۲۴ رقم — برای ثبت درخواست برداشت وجه استفاده می‌شود."
+              value={profileForm.iban}
+              onChange={(e) => {
+                setProfileForm((p) => ({ ...p, iban: e.target.value }));
+                if (profileErrors.iban) {
+                  setProfileErrors((prev) => ({ ...prev, iban: undefined }));
+                }
+                if (profileFeedback) setProfileFeedback(null);
+              }}
+              error={profileErrors.iban}
+              disabled={profileLoading}
+            />
 
             <FormTextarea
               id="profile-address"
