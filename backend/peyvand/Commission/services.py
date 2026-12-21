@@ -39,7 +39,7 @@ def generate_commission_idempotency_key(
         CommissionEntry.CommissionType.RANK_BONUS,
     }:
         return (
-            f"commission:{cycle.pk}:{member.pk}:"
+            f"COM:{cycle.pk}:{member.pk}:"
             f"{commission_type}"
         )
 
@@ -451,8 +451,14 @@ def calculate_member_total_commission(
 from django.core.exceptions import ValidationError
 from django.db import transaction
 
-from Commission.models import CommissionEntry, MonthlyCommissionCycle
+from Commission.models import (
+    CommissionEntry,
+    MemberMonthlySnapshot,
+    MonthlyCommissionCycle,
+)
 from Order.models import Order
+from Wallet.models import LedgerEntry
+from Wallet.services import credit_wallet, get_member_wallet
 
 
 @transaction.atomic
@@ -540,3 +546,135 @@ def cancel_commission_entry(
     commission.save(update_fields=["status"])
 
     return commission
+
+
+def get_member_overall_commission_summary(
+    member: MemberProfile,
+) -> dict:
+    """
+    Aggregate a member's commission entries across all cycles, matching
+    the response shape of `get_cycle_commission_summary`.
+    """
+    if not isinstance(member, MemberProfile) or member.pk is None:
+        raise ValidationError("A valid member is required.")
+
+    commissions = CommissionEntry.objects.filter(member=member)
+
+    total_data = commissions.aggregate(
+        total_amount=Sum("amount"),
+        total_entries=Count("id"),
+    )
+
+    by_type = {}
+    for commission_type, _ in CommissionEntry.CommissionType.choices:
+        result = commissions.filter(
+            commission_type=commission_type
+        ).aggregate(total=Sum("amount"))
+        by_type[commission_type] = result["total"] or Decimal("0.00")
+
+    by_status = {}
+    for status_value, _ in CommissionEntry.Status.choices:
+        result = commissions.filter(
+            status=status_value
+        ).aggregate(total=Sum("amount"))
+        by_status[status_value] = result["total"] or Decimal("0.00")
+
+    payable_total = commissions.filter(
+        status__in=[
+            CommissionEntry.Status.APPROVED,
+            CommissionEntry.Status.PAID,
+        ]
+    ).aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
+
+    return {
+        "cycle_id": None,
+        "period": None,
+        "member_id": member.pk,
+        "total_amount": total_data["total_amount"] or Decimal("0.00"),
+        "total_entries": total_data["total_entries"],
+        "payable_total": payable_total,
+        "by_type": by_type,
+        "by_status": by_status,
+    }
+
+
+def get_member_snapshots(
+    member: MemberProfile,
+    cycle: MonthlyCommissionCycle | None = None,
+) -> QuerySet[MemberMonthlySnapshot]:
+    """
+    Return a member's historical monthly snapshots ordered by newest period first.
+    """
+    if not isinstance(member, MemberProfile) or member.pk is None:
+        raise ValidationError("A valid member is required.")
+
+    if cycle is not None:
+        if not isinstance(cycle, MonthlyCommissionCycle) or cycle.pk is None:
+            raise ValidationError("A valid commission cycle is required.")
+
+    queryset = (
+        MemberMonthlySnapshot.objects
+        .filter(member=member)
+        .select_related("cycle", "sponsor_snapshot__user")
+    )
+
+    if cycle is not None:
+        queryset = queryset.filter(cycle=cycle)
+
+    return queryset.order_by("-cycle__period", "-id")
+
+
+@transaction.atomic
+def pay_commission_entry(
+    commission: CommissionEntry,
+    actor: User,
+) -> tuple[CommissionEntry, LedgerEntry]:
+    """
+    Credit an APPROVED CommissionEntry into the member's Wallet using
+    `Wallet.services.credit_wallet` and transition the entry to PAID.
+    Idempotent: if already PAID, returns the existing entry and ledger record.
+    """
+    if not isinstance(commission, CommissionEntry) or commission.pk is None:
+        raise ValidationError("A valid commission entry is required.")
+
+    commission = (
+        CommissionEntry.objects
+        .select_for_update()
+        .select_related("member", "cycle")
+        .get(pk=commission.pk)
+    )
+
+    if commission.status == CommissionEntry.Status.PAID:
+        ledger_entry = LedgerEntry.objects.filter(
+            source_type=LedgerEntry.SourceType.COMMISSION,
+            source_id=commission.pk,
+            entry_type=LedgerEntry.EntryType.CREDIT,
+        ).first()
+        return commission, ledger_entry
+
+    if commission.status != CommissionEntry.Status.APPROVED:
+        raise ValidationError(
+            "Only APPROVED commission entries can be paid to the wallet."
+        )
+
+    wallet = get_member_wallet(
+        member=commission.member,
+        create_if_missing=True,
+    )
+
+    ledger_entry = credit_wallet(
+        wallet=wallet,
+        amount=commission.amount,
+        source_type=LedgerEntry.SourceType.COMMISSION,
+        source_id=commission.pk,
+        description=(
+            f"{commission.commission_type} commission "
+            f"for cycle {commission.cycle.period} (Entry #{commission.pk})"
+        ),
+        actor=actor,
+    )
+
+    commission.status = CommissionEntry.Status.PAID
+    commission.save(update_fields=["status"])
+
+    return commission, ledger_entry
