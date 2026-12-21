@@ -31,6 +31,7 @@ const STATUS_MAP = {
   // Member & Wallet & Commission statuses
   ACTIVE: { label: 'فعال', cls: 'bg-[#159B76]/12 text-[#0E7458] border-[#159B76]/25' },
   INACTIVE: { label: 'غیرفعال', cls: 'bg-[#64748B]/12 text-[#475569] border-[#64748B]/25' },
+  SUSPENDED: { label: 'تعلیق‌شده', cls: 'bg-[#D9534F]/12 text-[#B03430] border-[#D9534F]/25' },
   CREDIT: { label: 'واریز (بستانکار)', cls: 'bg-[#159B76]/12 text-[#0E7458] border-[#159B76]/25' },
   DEBIT: { label: 'برداشت (بدهکار)', cls: 'bg-[#D9534F]/12 text-[#B03430] border-[#D9534F]/25' },
   CREDITED: { label: 'واریز شده به کیف پول', cls: 'bg-[#159B76]/12 text-[#0E7458] border-[#159B76]/25' },

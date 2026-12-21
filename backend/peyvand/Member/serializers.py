@@ -228,3 +228,93 @@ class ChangePasswordSerializer(serializers.Serializer):
         user.save(update_fields=["password"])
 
         return user
+
+
+#region Network Serializers (privacy-safe organizational data only)
+def build_network_member_payload(
+    member: MemberProfile,
+    *,
+    level: int = 0,
+    direct_count: int = 0,
+    sponsor_name: str | None = None,
+) -> dict:
+    full_name = f"{member.user.first_name or ''} {member.user.last_name or ''}".strip()
+    is_active = (
+        member.approval_status == MemberProfile.ApprovalStatus.APPROVED
+        and member.membership_status == MemberProfile.MembershipStatus.ACTIVE
+        and bool(member.user.is_active)
+    )
+    if sponsor_name is None and member.sponsor_id is not None and "sponsor" in member._state.fields_cache:
+        sponsor = member.sponsor
+        if sponsor is not None and "user" in sponsor._state.fields_cache:
+            sponsor_name = f"{sponsor.user.first_name or ''} {sponsor.user.last_name or ''}".strip() or None
+
+    return {
+        "id": member.pk,
+        "referral_code": member.referral_code,
+        "full_name": full_name,
+        "rank": member.current_rank.name if member.current_rank_id and member.current_rank else None,
+        "approval_status": member.approval_status,
+        "membership_status": member.membership_status,
+        "is_active": is_active,
+        "level": level,
+        "tree_depth": member.tree_depth,
+        "sponsor_id": member.sponsor_id,
+        "sponsor_name": sponsor_name,
+        "joined_at": member.created_at,
+        "direct_count": direct_count,
+    }
+
+
+class NetworkMemberSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    referral_code = serializers.CharField()
+    full_name = serializers.CharField(allow_blank=True)
+    rank = serializers.CharField(allow_null=True)
+    approval_status = serializers.CharField()
+    membership_status = serializers.CharField()
+    is_active = serializers.BooleanField()
+    level = serializers.IntegerField()
+    tree_depth = serializers.IntegerField()
+    sponsor_id = serializers.IntegerField(allow_null=True)
+    sponsor_name = serializers.CharField(allow_null=True)
+    joined_at = serializers.DateTimeField()
+    direct_count = serializers.IntegerField()
+
+
+class NetworkTreeNodeSerializer(NetworkMemberSerializer):
+    children = serializers.ListField(child=serializers.DictField())
+
+
+class NetworkLevelCountSerializer(serializers.Serializer):
+    total = serializers.IntegerField()
+    active = serializers.IntegerField()
+
+
+class NetworkSummarySerializer(serializers.Serializer):
+    referral_code = serializers.CharField()
+    tree_depth = serializers.IntegerField()
+    sponsor = NetworkMemberSerializer(allow_null=True)
+    direct_count = serializers.IntegerField()
+    active_direct_count = serializers.IntegerField()
+    total_members = serializers.IntegerField()
+    active_members = serializers.IntegerField()
+    network_depth = serializers.IntegerField()
+    by_level = serializers.DictField(child=NetworkLevelCountSerializer())
+
+
+class NetworkTreeResponseSerializer(serializers.Serializer):
+    summary = NetworkSummarySerializer()
+    tree = NetworkTreeNodeSerializer()
+
+
+class NetworkDownlineEntrySerializer(serializers.Serializer):
+    level = serializers.IntegerField()
+    member = NetworkMemberSerializer()
+
+
+class NetworkUplineEntrySerializer(serializers.Serializer):
+    level = serializers.IntegerField()
+    is_active = serializers.BooleanField()
+    member = NetworkMemberSerializer()
+#endregion

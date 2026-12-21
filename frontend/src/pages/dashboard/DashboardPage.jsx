@@ -26,12 +26,12 @@ import CustomerFormModal from '../../components/customers/CustomerFormModal.jsx'
 import { useMemberApp } from '../../context/MemberAppContext.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
 import { networkService } from '../../services/memberServices.js';
+import { networkApiService } from '../../services/networkApiService.js';
 import {
   COMMISSION_STATUS_LABELS,
   commissionApiService,
 } from '../../services/commissionApiService.js';
 import { MONTHLY_PERFORMANCE_SERIES } from '../../data/mock/financeNetworkData.js';
-import { countNetworkSubtree } from '../../utils/orderMath.js';
 import { formatNumber } from '../../utils/formatters.js';
 
 function CompactPerformanceChart({ series }) {
@@ -122,23 +122,38 @@ export default function DashboardPage() {
   const [activityTab, setActivityTab] = useState('orders');
   const [customerModalOpen, setCustomerModalOpen] = useState(false);
 
-  const networkTree = useMemo(() => networkService.getTree(), []);
   const rankData = useMemo(() => networkService.getRankData(), []);
   const [commissions, setCommissions] = useState([]);
+  const [networkSummary, setNetworkSummary] = useState({
+    directCount: 0,
+    totalMembers: 0,
+    activeMembers: 0,
+    maxDepth: 0,
+  });
+  const [downlineEntries, setDownlineEntries] = useState([]);
 
   useEffect(() => {
     let active = true;
-    commissionApiService.listCommissions({ page: 1 }).then((res) => {
-      if (active && res.ok) {
-        setCommissions(res.results);
+    Promise.all([
+      commissionApiService.listCommissions({ page: 1 }),
+      networkApiService.getSummary(),
+      networkApiService.getDownline(),
+    ]).then(([commRes, sumRes, dlRes]) => {
+      if (!active) return;
+      if (commRes.ok) {
+        setCommissions(commRes.results);
+      }
+      if (sumRes.ok) {
+        setNetworkSummary(sumRes.summary);
+      }
+      if (dlRes.ok) {
+        setDownlineEntries(dlRes.results);
       }
     });
     return () => {
       active = false;
     };
   }, []);
-
-  const networkStats = useMemo(() => countNetworkSubtree(networkTree), [networkTree]);
 
   const totalCommissionCredited = useMemo(
     () =>
@@ -170,14 +185,11 @@ export default function DashboardPage() {
   }, [orders]);
 
   const recentRegistrations = useMemo(() => {
-    const list = [];
-    const walk = (node) => {
-      if (node.level > 0) list.push(node);
-      (node.children || []).forEach(walk);
-    };
-    walk(networkTree);
-    return list.sort((a, b) => (a.joinDate < b.joinDate ? 1 : -1)).slice(0, 5);
-  }, [networkTree]);
+    return [...downlineEntries]
+      .map((entry) => entry.member)
+      .sort((a, b) => (a.joinedAtRaw < b.joinedAtRaw ? 1 : -1))
+      .slice(0, 5);
+  }, [downlineEntries]);
 
   const handleQuickAddCustomer = async (formValues) => {
     const result = await addCustomer(formValues);
@@ -321,15 +333,15 @@ export default function DashboardPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <StatCard
               label="معرفی‌های مستقیم"
-              value={<span className="font-numeric">{networkTree.children.length} نفر</span>}
+              value={<span className="font-numeric">{networkSummary.directCount} نفر</span>}
               subtext="اعضای سطح اول ثبت‌شده با کد معرف شما"
               icon={Users}
               accent="teal"
             />
             <StatCard
               label="کل اعضای شبکه زیرمجموعه"
-              value={<span className="font-numeric">{networkStats.totalMembers} نفر</span>}
-              subtext={`${networkStats.activeMembers} عضو فعال در ${networkStats.maxDepth} سطح`}
+              value={<span className="font-numeric">{networkSummary.totalMembers} نفر</span>}
+              subtext={`${networkSummary.activeMembers} عضو فعال در ${networkSummary.maxDepth} سطح`}
               icon={Network}
               accent="teal"
             />
@@ -548,25 +560,32 @@ export default function DashboardPage() {
           )}
 
           {activityTab === 'network' && (
-            <div className="divide-y divide-[#E3E8F0]">
-              {recentRegistrations.map((member) => (
-                <div
-                  key={member.id}
-                  className="py-3 flex flex-wrap items-center justify-between gap-3"
-                >
-                  <div>
-                    <p className="text-sm font-semibold text-[#182230]">{member.fullName}</p>
-                    <p className="text-xs text-[#64748B] mt-0.5">
-                      سطح {member.level} · حامی مستقیم: {member.sponsorName} · رتبه: {member.rank}
-                    </p>
+            recentRegistrations.length === 0 ? (
+              <EmptyState
+                title="هنوز عضوی در زیرمجموعه شما ثبت نشده است"
+                description="پس از عضویت افراد جدید با کد معرف شما، عضویت‌های تازه اینجا نمایش داده می‌شوند."
+              />
+            ) : (
+              <div className="divide-y divide-[#E3E8F0]">
+                {recentRegistrations.map((member) => (
+                  <div
+                    key={member.id}
+                    className="py-3 flex flex-wrap items-center justify-between gap-3"
+                  >
+                    <div>
+                      <p className="text-sm font-semibold text-[#182230]">{member.fullName}</p>
+                      <p className="text-xs text-[#64748B] mt-0.5">
+                        سطح {member.level} · حامی مستقیم: {member.sponsorName} · رتبه: {member.rank}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="text-xs text-[#64748B] font-numeric">{member.joinDate}</span>
+                      <StatusBadge status={member.status} />
+                    </div>
                   </div>
-                  <div className="flex items-center gap-3">
-                    <span className="text-xs text-[#64748B] font-numeric">{member.joinDate}</span>
-                    <StatusBadge status={member.status} />
-                  </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )
           )}
         </div>
       </section>

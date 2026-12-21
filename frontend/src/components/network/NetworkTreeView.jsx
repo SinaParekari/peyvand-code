@@ -54,7 +54,7 @@ export function NetworkNode({
                   : 'bg-[#F5F7FB] text-[#152238] border border-[#E3E8F0]'
               }`}
             >
-              {node.fullName.slice(0, 1)}
+              {(node.fullName || 'ع').slice(0, 1)}
             </span>
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
@@ -134,12 +134,12 @@ export function MemberSummaryCard({ member, onSelectDirect }) {
       <div className="p-5 border-b border-[#E3E8F0] flex items-start justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-11 h-11 rounded-lg bg-[#152238] text-white font-bold text-base flex items-center justify-center shrink-0">
-            {member.fullName.slice(0, 1)}
+            {(member.fullName || 'ع').slice(0, 1)}
           </div>
           <div className="min-w-0">
             <h3 className="text-base font-bold text-[#182230] truncate">{member.fullName}</h3>
             <p className="text-xs text-[#64748B] font-numeric mt-0.5" dir="ltr">
-              @{member.username} · {member.memberCode}
+              {member.username ? `@${member.username} · ` : ''}{member.memberCode}
             </p>
           </div>
         </div>

@@ -713,7 +713,7 @@ def get_downline_members(
             tree_depth__lte=member.tree_depth + max_depth,
         )
         .exclude(pk=member.pk)
-        .select_related("user", "sponsor", "current_rank")
+        .select_related("user", "sponsor", "sponsor__user", "current_rank")
         .order_by("tree_depth", "created_at", "pk")
     )
 
