@@ -1,5 +1,5 @@
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 from django.core.exceptions import ValidationError
 from django.db import transaction, IntegrityError
@@ -7,7 +7,20 @@ from django.db.models import QuerySet, Sum, Count
 
 from Commission.models import MonthlyCommissionCycle, CommissionEntry
 from Member.models import MemberProfile
+from Member.services import (
+    MAX_TREE_DEPTH,
+    _validate_bool,
+    _validate_member_profile,
+    _validate_non_negative_int,
+    get_downline_members,
+)
+from MLMConfig.models import MLMSystemConfig
 from Order.models import Order
+
+DEFAULT_ELIGIBLE_ORDER_STATUSES = [
+    Order.Status.SHIPPED,
+    Order.Status.DELIVERED,
+]
 
 from django.contrib.auth import get_user_model
 
@@ -678,3 +691,237 @@ def pay_commission_entry(
     commission.save(update_fields=["status"])
 
     return commission, ledger_entry
+
+
+#region VolumeEngine
+def _validate_cycle(cycle: MonthlyCommissionCycle) -> MonthlyCommissionCycle:
+    if not isinstance(cycle, MonthlyCommissionCycle) or cycle.pk is None:
+        raise ValidationError("A valid MonthlyCommissionCycle is required.")
+
+    try:
+        return MonthlyCommissionCycle.objects.get(pk=cycle.pk)
+    except MonthlyCommissionCycle.DoesNotExist:
+        raise ValidationError("Commission cycle does not exist.")
+
+
+def _get_effective_max_depth(max_depth: int | None = None) -> int:
+    if max_depth is not None:
+        return _validate_non_negative_int(max_depth, "max_depth")
+
+    active_config = (
+        MLMSystemConfig.objects
+        .filter(is_active=True)
+        .only("max_tree_depth")
+        .first()
+    )
+    if active_config is not None and active_config.max_tree_depth is not None:
+        return active_config.max_tree_depth
+
+    return MAX_TREE_DEPTH
+
+
+def _calculate_loaded_order_volume(order: Order) -> Decimal:
+    total_bv = Decimal("0.00")
+
+    for item in order.items.all():
+        quantity = item.quantity
+        if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0:
+            raise ValidationError(
+                f"Order #{order.pk} item #{item.pk} has an invalid quantity."
+            )
+
+        unit_bv = item.unit_bv
+        if not isinstance(unit_bv, Decimal) or not unit_bv.is_finite() or unit_bv < Decimal("0"):
+            raise ValidationError(
+                f"Order #{order.pk} item #{item.pk} has an invalid unit_bv."
+            )
+
+        snapshot = item.product_snapshot
+        if isinstance(snapshot, dict) and "bv" in snapshot:
+            try:
+                snapshot_bv = Decimal(str(snapshot["bv"]))
+            except (InvalidOperation, ValueError, TypeError):
+                raise ValidationError(
+                    f"Order #{order.pk} item #{item.pk} has an invalid snapshot BV."
+                )
+
+            if not snapshot_bv.is_finite() or snapshot_bv < Decimal("0"):
+                raise ValidationError(
+                    f"Order #{order.pk} item #{item.pk} has an invalid snapshot BV."
+                )
+
+            if snapshot_bv != unit_bv:
+                raise ValidationError(
+                    f"Order #{order.pk} item #{item.pk} snapshot BV does not match unit_bv."
+                )
+
+            unit_bv = snapshot_bv
+
+        expected_item_bv = (unit_bv * quantity).quantize(Decimal("0.01"))
+        if (
+            not isinstance(item.total_bv, Decimal)
+            or not item.total_bv.is_finite()
+            or item.total_bv.quantize(Decimal("0.01")) != expected_item_bv
+        ):
+            raise ValidationError(
+                f"Order #{order.pk} item #{item.pk} total_bv does not match quantity * unit_bv."
+            )
+
+        total_bv += expected_item_bv
+
+    return total_bv.quantize(Decimal("0.01"))
+
+
+def get_eligible_orders(
+    member: MemberProfile,
+    cycle: MonthlyCommissionCycle,
+    statuses: list[str] | None = None,
+) -> QuerySet[Order]:
+    """
+    Return orders belonging to `member` and `cycle` matching eligible statuses.
+
+    Defaults to business-eligible statuses: SHIPPED and DELIVERED.
+    """
+    member = _validate_member_profile(member, label="member")
+    cycle = _validate_cycle(cycle)
+
+    if statuses is None:
+        allowed_statuses = DEFAULT_ELIGIBLE_ORDER_STATUSES
+    else:
+        if (
+            isinstance(statuses, (str, bytes))
+            or not isinstance(statuses, (list, tuple, set))
+            or not statuses
+        ):
+            raise ValidationError(
+                "statuses must be a non-empty collection of valid order statuses."
+            )
+
+        invalid_statuses = [
+            status_value
+            for status_value in statuses
+            if status_value not in Order.Status.values
+        ]
+        if invalid_statuses:
+            raise ValidationError(
+                f"Invalid order status(es): {', '.join(str(s) for s in invalid_statuses)}."
+            )
+
+        allowed_statuses = list(statuses)
+
+    return (
+        Order.objects
+        .filter(
+            member=member,
+            commission_cycle=cycle,
+            status__in=allowed_statuses,
+        )
+        .order_by("created_at", "pk")
+    )
+
+
+def calculate_order_volume(order: Order) -> Decimal:
+    """
+    Calculate and verify an order's BV strictly from persisted OrderItem snapshots.
+    """
+    if not isinstance(order, Order) or order.pk is None:
+        raise ValidationError("A valid saved Order is required.")
+
+    try:
+        fresh_order = Order.objects.prefetch_related("items").get(pk=order.pk)
+    except Order.DoesNotExist:
+        raise ValidationError("Order does not exist.")
+
+    return _calculate_loaded_order_volume(fresh_order)
+
+
+def get_member_personal_volume(
+    member: MemberProfile,
+    cycle: MonthlyCommissionCycle,
+) -> Decimal:
+    """
+    Calculate a member's Personal Business Volume (PBV) for the given cycle.
+    """
+    eligible_orders = get_eligible_orders(
+        member=member,
+        cycle=cycle,
+    ).prefetch_related("items")
+
+    total_pbv = Decimal("0.00")
+    for order in eligible_orders:
+        total_pbv += _calculate_loaded_order_volume(order)
+
+    return total_pbv.quantize(Decimal("0.01"))
+
+
+def get_member_team_volume(
+    member: MemberProfile,
+    cycle: MonthlyCommissionCycle,
+    max_depth: int | None = None,
+    include_personal: bool = False,
+) -> Decimal:
+    """
+    Calculate team BV for a member in a cycle across downline up to max_depth.
+
+    When max_depth is None, uses the active MLMSystemConfig.max_tree_depth
+    (falling back to MAX_TREE_DEPTH).
+    """
+    member = _validate_member_profile(member, label="member")
+    cycle = _validate_cycle(cycle)
+    _validate_bool(include_personal, "include_personal")
+    effective_depth = _get_effective_max_depth(max_depth)
+
+    downline = get_downline_members(
+        member=member,
+        max_depth=effective_depth,
+        active_only=False,
+    )
+    member_ids = [entry["member"].pk for entry in downline]
+    if include_personal:
+        member_ids.append(member.pk)
+
+    if not member_ids:
+        return Decimal("0.00")
+
+    orders = (
+        Order.objects
+        .filter(
+            member_id__in=member_ids,
+            commission_cycle=cycle,
+            status__in=DEFAULT_ELIGIBLE_ORDER_STATUSES,
+        )
+        .prefetch_related("items")
+    )
+
+    total_bv = Decimal("0.00")
+    for order in orders:
+        total_bv += _calculate_loaded_order_volume(order)
+
+    return total_bv.quantize(Decimal("0.01"))
+
+
+def calculate_period_volume(
+    member: MemberProfile,
+    cycle: MonthlyCommissionCycle,
+    include_team: bool = False,
+) -> Decimal:
+    """
+    Calculate a member's volume for a commission cycle.
+
+    Returns PBV when include_team=False, or PBV + team BV when include_team=True.
+    """
+    _validate_bool(include_team, "include_team")
+
+    if include_team:
+        return get_member_team_volume(
+            member=member,
+            cycle=cycle,
+            max_depth=None,
+            include_personal=True,
+        )
+
+    return get_member_personal_volume(
+        member=member,
+        cycle=cycle,
+    )
+#endregion

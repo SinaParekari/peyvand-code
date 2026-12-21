@@ -1,22 +1,23 @@
 
 import secrets
 import string
-from user.models import User
 from datetime import date
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.db.models import Max, Q, QuerySet
+
+from Wallet.services import create_wallet
 
 from .models import MemberProfile, SponsorChangeLog
-from Wallet.services import create_wallet
 
 User = get_user_model()
 
 MAX_TREE_DEPTH = 10
 REFERRAL_CODE_LENGTH = 10
 
-
+    
 def generate_referral_code():
     """Generate a unique referral code."""
 
@@ -459,6 +460,7 @@ def activate_member(
 
     return member
 
+
 @transaction.atomic
 def deactivate_member(
     member: MemberProfile,
@@ -499,6 +501,325 @@ def deactivate_member(
     )
 
     return member
+
+
+#region Engine Helpers
+def _active_member_q() -> Q:
+    return Q(
+        approval_status=MemberProfile.ApprovalStatus.APPROVED,
+        membership_status=MemberProfile.MembershipStatus.ACTIVE,
+        user__is_active=True,
+    )
+
+
+def _is_active_member(member: MemberProfile) -> bool:
+    return (
+        member.approval_status == MemberProfile.ApprovalStatus.APPROVED
+        and member.membership_status == MemberProfile.MembershipStatus.ACTIVE
+        and bool(member.user.is_active)
+    )
+
+
+def _validate_bool(value, label: str) -> bool:
+    if not isinstance(value, bool):
+        raise ValidationError(f"{label} must be a boolean.")
+    return value
+
+
+def _validate_non_negative_int(value, label: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValidationError(f"{label} must be a non-negative integer.")
+    return value
+
+
+def _validate_positive_int(value, label: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise ValidationError(f"{label} must be a positive integer.")
+    return value
+
+
+def _validate_member_profile(
+    member: MemberProfile,
+    label: str = "Member",
+    *,
+    with_sponsor: bool = False,
+) -> MemberProfile:
+    if not isinstance(member, MemberProfile) or member.pk is None:
+        raise ValidationError(f"A valid {label} (MemberProfile) is required.")
+
+    qs = MemberProfile.objects.select_related("user", "current_rank")
+    if with_sponsor:
+        qs = qs.select_related("sponsor", "sponsor__user")
+
+    try:
+        return qs.get(pk=member.pk)
+    except MemberProfile.DoesNotExist:
+        raise ValidationError(f"{label} does not exist.")
+
+
+def _validate_tree_path_format(member: MemberProfile) -> None:
+    path = member.tree_path
+    if not isinstance(path, str) or not path.startswith("/") or not path.endswith("/"):
+        raise ValidationError(
+            f"Member #{member.pk} has an invalid tree_path format."
+        )
+
+    expected_suffix = f"/{member.pk}/"
+    if not path.endswith(expected_suffix):
+        raise ValidationError(
+            f"Member #{member.pk} tree_path does not end with '{expected_suffix}'."
+        )
+
+    segments = [seg for seg in path.split("/") if seg]
+    if not segments or not all(seg.isdigit() for seg in segments):
+        raise ValidationError(
+            f"Member #{member.pk} tree_path contains invalid segments."
+        )
+
+    if len(segments) - 1 != member.tree_depth:
+        raise ValidationError(
+            f"Member #{member.pk} tree_depth does not match tree_path."
+        )
+#endregion
+
+
+#region NetworkEngine
+def get_direct_members(
+    member: MemberProfile,
+    active_only: bool = False,
+) -> QuerySet[MemberProfile]:
+    """
+    Return direct frontline referrals (level 1) of a member.
+    """
+    member = _validate_member_profile(member, label="member")
+    _validate_bool(active_only, "active_only")
+
+    queryset = (
+        MemberProfile.objects
+        .filter(sponsor=member)
+        .select_related("user", "current_rank")
+        .order_by("created_at", "pk")
+    )
+
+    if active_only:
+        queryset = queryset.filter(_active_member_q())
+
+    return queryset
+
+
+def get_upline_chain(
+    member: MemberProfile,
+    max_depth: int = MAX_TREE_DEPTH,
+    include_inactive: bool = True,
+) -> list[dict]:
+    """
+    Walk upward through sponsors and return uplines while preserving true levels.
+
+    Each item has: {"level": int, "member": MemberProfile, "is_active": bool}.
+    If include_inactive=False, inactive uplines are skipped without shifting
+    higher levels downward (e.g., level 3 stays level 3 even if level 2 is inactive).
+    """
+    member = _validate_member_profile(member, label="member", with_sponsor=True)
+    _validate_non_negative_int(max_depth, "max_depth")
+    _validate_bool(include_inactive, "include_inactive")
+
+    if max_depth == 0:
+        return []
+
+    chain: list[dict] = []
+    visited: set[int] = {member.pk}
+    current_id = member.sponsor_id
+    level = 1
+
+    while current_id is not None and level <= max_depth:
+        if current_id in visited:
+            raise ValidationError(
+                "A cycle was detected in the member's upline hierarchy."
+            )
+
+        try:
+            upline = (
+                MemberProfile.objects
+                .select_related("user", "current_rank")
+                .get(pk=current_id)
+            )
+        except MemberProfile.DoesNotExist:
+            raise ValidationError(
+                f"Broken sponsor reference detected: MemberProfile #{current_id} not found."
+            )
+
+        visited.add(upline.pk)
+        is_active = _is_active_member(upline)
+
+        if include_inactive or is_active:
+            chain.append({
+                "level": level,
+                "member": upline,
+                "is_active": is_active,
+            })
+
+        current_id = upline.sponsor_id
+        level += 1
+
+    return chain
+
+
+def get_upline_at_level(
+    member: MemberProfile,
+    level: int,
+    include_inactive: bool = True,
+) -> MemberProfile | None:
+    """
+    Return the upline member at an exact level above the given member, or None.
+    """
+    _validate_positive_int(level, "level")
+    chain = get_upline_chain(
+        member=member,
+        max_depth=level,
+        include_inactive=include_inactive,
+    )
+
+    for entry in chain:
+        if entry["level"] == level:
+            return entry["member"]
+
+    return None
+
+
+def get_downline_members(
+    member: MemberProfile,
+    max_depth: int = MAX_TREE_DEPTH,
+    active_only: bool = False,
+) -> list[dict]:
+    """
+    Return all descendants of a member up to max_depth with relative levels.
+
+    Each item has: {"level": int, "member": MemberProfile}.
+    Level numbers always reflect true depth relative to `member`.
+    """
+    member = _validate_member_profile(member, label="member")
+    _validate_non_negative_int(max_depth, "max_depth")
+    _validate_bool(active_only, "active_only")
+    _validate_tree_path_format(member)
+
+    if max_depth == 0:
+        return []
+
+    queryset = (
+        MemberProfile.objects
+        .filter(
+            tree_path__startswith=member.tree_path,
+            tree_depth__gt=member.tree_depth,
+            tree_depth__lte=member.tree_depth + max_depth,
+        )
+        .exclude(pk=member.pk)
+        .select_related("user", "sponsor", "current_rank")
+        .order_by("tree_depth", "created_at", "pk")
+    )
+
+    if active_only:
+        queryset = queryset.filter(_active_member_q())
+
+    return [
+        {
+            "level": descendant.tree_depth - member.tree_depth,
+            "member": descendant,
+        }
+        for descendant in queryset
+    ]
+
+
+def get_network_depth(
+    member: MemberProfile,
+    max_depth: int = MAX_TREE_DEPTH,
+) -> int:
+    """
+    Return the deepest relative downline level under `member`, capped at max_depth.
+    Returns 0 if the member has no downline members.
+    """
+    member = _validate_member_profile(member, label="member")
+    _validate_non_negative_int(max_depth, "max_depth")
+    _validate_tree_path_format(member)
+
+    if max_depth == 0:
+        return 0
+
+    max_descendant_depth = (
+        MemberProfile.objects
+        .filter(
+            tree_path__startswith=member.tree_path,
+            tree_depth__gt=member.tree_depth,
+            tree_depth__lte=member.tree_depth + max_depth,
+        )
+        .exclude(pk=member.pk)
+        .aggregate(max_depth=Max("tree_depth"))["max_depth"]
+    )
+
+    if max_descendant_depth is None:
+        return 0
+
+    return min(max_descendant_depth - member.tree_depth, max_depth)
+
+
+def validate_network_tree(
+    member: MemberProfile | None,
+    proposed_sponsor: MemberProfile | None = None,
+    max_depth: int = MAX_TREE_DEPTH,
+) -> bool:
+    """
+    Validate structural tree integrity for a member and optional proposed sponsor.
+
+    Checks max_depth, entity existence, self-sponsorship, cycles, materialized
+    tree_path/tree_depth consistency, and resulting subtree depth.
+    Raises ValidationError on any violation; returns True when valid.
+    """
+    _validate_non_negative_int(max_depth, "max_depth")
+
+    if member is not None:
+        member = _validate_member_profile(member, label="member")
+        _validate_tree_path_format(member)
+
+        # Verify sponsor chain matches materialized tree_path without cycles.
+        expected_ids = [member.pk]
+        visited = {member.pk}
+        current_id = member.sponsor_id
+        while current_id is not None:
+            if current_id in visited:
+                raise ValidationError(
+                    "A cycle was detected in the member's existing hierarchy."
+                )
+            try:
+                ancestor = MemberProfile.objects.only("pk", "sponsor_id").get(pk=current_id)
+            except MemberProfile.DoesNotExist:
+                raise ValidationError(
+                    f"Broken sponsor reference detected: MemberProfile #{current_id} not found."
+                )
+            visited.add(ancestor.pk)
+            expected_ids.append(ancestor.pk)
+            current_id = ancestor.sponsor_id
+
+        expected_path = "/" + "/".join(str(pk) for pk in reversed(expected_ids)) + "/"
+        if member.tree_path != expected_path:
+            raise ValidationError(
+                f"Member #{member.pk} tree_path '{member.tree_path}' "
+                f"does not match sponsor chain '{expected_path}'."
+            )
+
+    if proposed_sponsor is not None:
+        proposed_sponsor = _validate_member_profile(
+            proposed_sponsor,
+            label="proposed_sponsor",
+        )
+        _validate_tree_path_format(proposed_sponsor)
+
+    validate_member_hierarchy(
+        member=member,
+        proposed_sponsor=proposed_sponsor,
+        max_depth=max_depth,
+    )
+
+    return True
+#endregion
 
 
 
