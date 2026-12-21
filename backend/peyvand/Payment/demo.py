@@ -221,16 +221,11 @@ def _seed_payout_requests(admin_actor, member_limit: int = 8) -> dict:
         scenarios = payout_plan if member_idx <= 3 else payout_plan[:3]
 
         for slot_idx, (target_status, amount) in enumerate(scenarios, start=1):
-            tracking_code = f"PAY-DEMO-M{member.pk:03d}-S{slot_idx:02d}"
             reject_marker = f"[DEMO-M{member.pk}-S{slot_idx}] Invalid IBAN holder name."
             fail_marker = f"[DEMO-M{member.pk}-S{slot_idx}] Bank transfer bounced."
 
             # Deterministic idempotency check per target status.
-            if target_status == PayoutRequest.Status.PAID:
-                exists = PayoutRequest.objects.filter(
-                    payment_tracking_code=tracking_code
-                ).exists()
-            elif target_status == PayoutRequest.Status.REJECTED:
+            if target_status == PayoutRequest.Status.REJECTED:
                 exists = PayoutRequest.objects.filter(
                     member=member,
                     rejection_reason=reject_marker,
@@ -278,7 +273,6 @@ def _seed_payout_requests(admin_actor, member_limit: int = 8) -> dict:
                         mark_payout_as_paid(
                             payout_request=payout,
                             actor=admin_actor,
-                            external_reference=tracking_code,
                             paid_at=paid_at,
                         )
 

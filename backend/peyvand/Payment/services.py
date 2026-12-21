@@ -1227,16 +1227,10 @@ def reject_payout(
 def mark_payout_as_paid(
     payout_request: PayoutRequest,
     actor: User,
-    external_reference: str,
     paid_at=None,
 ) -> PayoutRequest:
 
     _require_admin(actor)
-
-    if not external_reference or not external_reference.strip():
-        raise ValidationError(
-            "Payment tracking code is required."
-        )
 
     payout_request = _lock_payout_request(payout_request)
 
@@ -1250,12 +1244,10 @@ def mark_payout_as_paid(
     paid_at = paid_at or timezone.now()
 
     payout_request.status = PayoutRequest.Status.PAID
-    payout_request.payment_tracking_code = external_reference.strip()
     payout_request.paid_at = paid_at
 
     payout_request.save(update_fields=[
         "status",
-        "payment_tracking_code",
         "paid_at",
         "updated_at",
     ])

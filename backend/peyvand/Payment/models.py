@@ -307,12 +307,6 @@ class PayoutRequest(models.Model):
         default=Status.PENDING,
     )
 
-    payment_tracking_code = models.CharField(
-        max_length=100,
-        null=True,
-        blank=True,
-    )
-
     rejection_reason = models.TextField(
         blank=True,
         default="",
@@ -397,8 +391,6 @@ class PayoutRequest(models.Model):
                         status="PAID",
                         paid_at__isnull=False,
                     )
-                    & Q(payment_tracking_code__isnull=False)
-                    & ~Q(payment_tracking_code="")
                     |
                     Q(
                         status__in=[
@@ -408,7 +400,6 @@ class PayoutRequest(models.Model):
                             "FAILED",
                         ],
                         paid_at__isnull=True,
-                        payment_tracking_code__isnull=True,
                     )
                 ),
                 name="payout_payment_data_valid",
@@ -462,7 +453,7 @@ class PayoutRequest(models.Model):
 - Status choices: PENDING, APPROVED, REJECTED, PAID, FAILED.
 - PENDING requests must not have review information.
 - Reviewed requests must have reviewed_by and reviewed_at.
-- PAID requests must have paid_at and payment_tracking_code.
+- PAID requests must have paid_at.
 - REJECTED requests must have a rejection reason.
 - Keep payment and review timestamps consistent with the request status.
 - Do not use the member's current IBAN when processing an existing payout request; always use the stored snapshot.
