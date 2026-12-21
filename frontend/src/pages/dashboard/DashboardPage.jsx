@@ -25,11 +25,11 @@ import { EmptyState } from '../../components/common/FeedbackStates.jsx';
 import CustomerFormModal from '../../components/customers/CustomerFormModal.jsx';
 import { useMemberApp } from '../../context/MemberAppContext.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
-import { networkService } from '../../services/memberServices.js';
 import { networkApiService } from '../../services/networkApiService.js';
 import {
   COMMISSION_STATUS_LABELS,
   commissionApiService,
+  normalizeVolumeSummary,
 } from '../../services/commissionApiService.js';
 import { MONTHLY_PERFORMANCE_SERIES } from '../../data/mock/financeNetworkData.js';
 import { formatNumber } from '../../utils/formatters.js';
@@ -122,8 +122,8 @@ export default function DashboardPage() {
   const [activityTab, setActivityTab] = useState('orders');
   const [customerModalOpen, setCustomerModalOpen] = useState(false);
 
-  const rankData = useMemo(() => networkService.getRankData(), []);
   const [commissions, setCommissions] = useState([]);
+  const [volumeSummary, setVolumeSummary] = useState(() => normalizeVolumeSummary(null));
   const [networkSummary, setNetworkSummary] = useState({
     directCount: 0,
     totalMembers: 0,
@@ -136,12 +136,16 @@ export default function DashboardPage() {
     let active = true;
     Promise.all([
       commissionApiService.listCommissions({ page: 1 }),
+      commissionApiService.getVolumeSummary(),
       networkApiService.getSummary(),
       networkApiService.getDownline(),
-    ]).then(([commRes, sumRes, dlRes]) => {
+    ]).then(([commRes, volRes, sumRes, dlRes]) => {
       if (!active) return;
       if (commRes.ok) {
         setCommissions(commRes.results);
+      }
+      if (volRes.ok) {
+        setVolumeSummary(volRes.volume);
       }
       if (sumRes.ok) {
         setNetworkSummary(sumRes.summary);
@@ -347,15 +351,27 @@ export default function DashboardPage() {
             />
             <StatCard
               label="رتبه فعلی شما"
-              value={rankData.currentRank.name}
-              subtext={`دستاورد از تاریخ ${rankData.currentRank.achievedSince}`}
+              value={volumeSummary.currentRank?.name || 'بدون رتبه'}
+              subtext={
+                volumeSummary.currentRank
+                  ? `سطح ${volumeSummary.currentRank.tierOrder}${volumeSummary.period ? ` · دوره ${volumeSummary.period}` : ''}`
+                  : volumeSummary.period
+                    ? `دوره ${volumeSummary.period}`
+                    : 'هنوز رتبه‌ای ثبت نشده است'
+              }
               icon={Award}
               accent="royal"
             />
             <StatCard
               label="حجم فروش شخصی دوره جاری (PBV)"
-              value={<span className="font-numeric text-[#19A995]">{rankData.currentPeriodRank.pbv} BV</span>}
-              subtext={`هدف رتبه بعدی: ${rankData.nextRank.requirements[0].target} BV`}
+              value={<span className="font-numeric text-[#19A995]">{formatNumber(volumeSummary.personalBv)} BV</span>}
+              subtext={
+                volumeSummary.nextRank
+                  ? `هدف رتبه بعدی: ${formatNumber(volumeSummary.nextRank.requiredPbv)} BV`
+                  : volumeSummary.minMonthlyPbv !== null
+                    ? `حداقل PBV ماهانه: ${formatNumber(volumeSummary.minMonthlyPbv)} BV`
+                    : `حجم کل تیم: ${formatNumber(volumeSummary.teamBv)} BV`
+              }
               icon={BarChart3}
               accent="navy"
             />

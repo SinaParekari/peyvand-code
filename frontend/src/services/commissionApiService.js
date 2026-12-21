@@ -8,6 +8,9 @@
  * - GET /api/commissions/summary/?cycle=
  * - GET /api/commissions/snapshots/?cycle=&page=
  * - GET /api/commissions/snapshots/<int:pk>/
+ * - GET /api/commissions/volume/summary/?cycle=&max_depth=
+ * - GET /api/commissions/volume/eligible-orders/?cycle=&statuses=
+ * - GET /api/commissions/volume/orders/<int:order_id>/
  */
 import { apiClient, parseApiError } from './apiClient.js';
 import { formatJalaliDate, formatJalaliDateTime } from '../utils/formatters.js';
@@ -166,6 +169,73 @@ export function normalizeSnapshot(item) {
   };
 }
 
+function normalizeRankTier(tier) {
+  if (!tier) return null;
+  return {
+    id: String(tier.id),
+    name: tier.name || '',
+    tierOrder: Number(tier.tier_order ?? 0),
+    requiredPbv: Number(tier.required_pbv ?? 0),
+    requiredGroupBv: Number(tier.required_group_bv ?? 0),
+    requiredQualifiedFrontline: Number(tier.required_qualified_frontline ?? 0),
+  };
+}
+
+export function normalizeVolumeSummary(data) {
+  if (!data) {
+    return {
+      cycleId: null,
+      period: null,
+      cycleStatus: null,
+      maxDepth: 10,
+      personalBv: 0,
+      teamBv: 0,
+      groupBvDepth3: 0,
+      totalBv: 0,
+      eligibleOrdersCount: 0,
+      activeDirectCount: 0,
+      minMonthlyPbv: null,
+      currentRank: null,
+      nextRank: null,
+    };
+  }
+
+  return {
+    cycleId: data.cycle_id ? String(data.cycle_id) : null,
+    period: data.period || null,
+    cycleStatus: data.cycle_status || null,
+    maxDepth: Number(data.max_depth ?? 10),
+    personalBv: Number(data.personal_bv ?? 0),
+    teamBv: Number(data.team_bv ?? 0),
+    groupBvDepth3: Number(data.group_bv_depth_3 ?? 0),
+    totalBv: Number(data.total_bv ?? 0),
+    eligibleOrdersCount: Number(data.eligible_orders_count ?? 0),
+    activeDirectCount: Number(data.active_direct_count ?? 0),
+    minMonthlyPbv:
+      data.min_monthly_pbv !== null && data.min_monthly_pbv !== undefined
+        ? Number(data.min_monthly_pbv)
+        : null,
+    currentRank: normalizeRankTier(data.current_rank),
+    nextRank: normalizeRankTier(data.next_rank),
+  };
+}
+
+export function normalizeEligibleOrderVolume(item) {
+  if (!item) return null;
+  return {
+    id: String(item.id),
+    orderNumber: item.order_number || '',
+    status: item.status || '',
+    cycleId: item.commission_cycle ? String(item.commission_cycle) : null,
+    cyclePeriod: item.cycle_period || '',
+    calculatedBv: Number(item.calculated_bv ?? 0),
+    storedTotalBv: Number(item.stored_total_bv ?? 0),
+    createdAt: formatJalaliDateTime(item.created_at),
+    shippedAt: item.shipped_at ? formatJalaliDateTime(item.shipped_at) : null,
+    deliveredAt: item.delivered_at ? formatJalaliDateTime(item.delivered_at) : null,
+  };
+}
+
 export const commissionApiService = {
   async listCycles({ status = '', page = 1 } = {}) {
     try {
@@ -291,6 +361,54 @@ export const commissionApiService = {
       };
     } catch (error) {
       const parsed = parseApiError(error, {}, 'خطا در دریافت اسنپ‌شات‌های ماهانه.');
+      return { ok: false, status: parsed.status, message: parsed.message };
+    }
+  },
+
+  async getVolumeSummary({ cycle = '', maxDepth } = {}) {
+    try {
+      const params = {};
+      if (cycle && cycle !== 'ALL') params.cycle = cycle;
+      if (maxDepth !== undefined && maxDepth !== null && maxDepth !== '') {
+        params.max_depth = maxDepth;
+      }
+      const response = await apiClient.get('/commissions/volume/summary/', { params });
+      return {
+        ok: true,
+        volume: normalizeVolumeSummary(response.data),
+      };
+    } catch (error) {
+      const parsed = parseApiError(error, {}, 'خطا در دریافت آمار حجم فروش (BV).');
+      return { ok: false, status: parsed.status, message: parsed.message };
+    }
+  },
+
+  async listEligibleOrdersVolume({ cycle = '', statuses = '' } = {}) {
+    try {
+      const params = {};
+      if (cycle && cycle !== 'ALL') params.cycle = cycle;
+      if (statuses) params.statuses = Array.isArray(statuses) ? statuses.join(',') : statuses;
+      const response = await apiClient.get('/commissions/volume/eligible-orders/', { params });
+      const list = Array.isArray(response.data) ? response.data : [];
+      return {
+        ok: true,
+        results: list.map(normalizeEligibleOrderVolume).filter(Boolean),
+      };
+    } catch (error) {
+      const parsed = parseApiError(error, {}, 'خطا در دریافت سفارش‌های مشمول حجم فروش.');
+      return { ok: false, status: parsed.status, message: parsed.message };
+    }
+  },
+
+  async getOrderVolume(orderId) {
+    try {
+      const response = await apiClient.get(`/commissions/volume/orders/${orderId}/`);
+      return {
+        ok: true,
+        orderVolume: normalizeEligibleOrderVolume(response.data),
+      };
+    } catch (error) {
+      const parsed = parseApiError(error, {}, 'خطا در محاسبه حجم BV سفارش.');
       return { ok: false, status: parsed.status, message: parsed.message };
     }
   },

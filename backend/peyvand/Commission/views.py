@@ -14,20 +14,32 @@ from Commission.serializers import (
     CommissionEntryDetailSerializer,
     CommissionEntryListSerializer,
     CommissionSummarySerializer,
+    EligibleOrderVolumeSerializer,
     MemberMonthlySnapshotSerializer,
     MonthlyCommissionCycleSerializer,
+    VolumeSummarySerializer,
 )
 from Commission.services import (
+    _get_effective_max_depth,
     calculate_member_total_commission,
+    calculate_order_volume,
+    calculate_period_volume,
     cancel_commission_entry,
     get_cycle_commission_summary,
+    get_eligible_orders,
     get_member_commissions,
     get_member_overall_commission_summary,
+    get_member_personal_volume,
     get_member_snapshots,
+    get_member_team_volume,
     pay_commission_entry,
 )
 from CustomerContact.permissions import IsApprovedActiveMember
+from Member.services import get_direct_members
+from MLMConfig.models import MLMSystemConfig, RankTierConfig
+from Order.models import Order
 from Wallet.models import LedgerEntry
+from decimal import Decimal
 
 
 def _resolve_cycle_param(raw_cycle: str | None) -> MonthlyCommissionCycle | None:
@@ -345,5 +357,274 @@ class CommissionCancelView(GenericAPIView):
             CommissionEntryDetailSerializer(
                 commission, context={"request": request}
             ).data,
+            status=status.HTTP_200_OK,
+        )
+
+
+# --- VolumeEngine endpoints ---
+
+def _serialize_rank_tier(rank: RankTierConfig | None) -> dict | None:
+    if rank is None:
+        return None
+    return {
+        "id": rank.pk,
+        "name": rank.name,
+        "tier_order": rank.tier_order,
+        "required_pbv": rank.required_pbv,
+        "required_group_bv": rank.required_group_bv,
+        "required_qualified_frontline": rank.required_qualified_frontline,
+    }
+
+
+def _resolve_next_rank(current_rank: RankTierConfig | None) -> RankTierConfig | None:
+    active_ranks = RankTierConfig.objects.filter(is_active=True).order_by("tier_order")
+    if current_rank is None:
+        return active_ranks.first()
+    return active_ranks.filter(tier_order__gt=current_rank.tier_order).first()
+
+
+def _parse_optional_depth(raw_depth: str | None) -> int | None:
+    if raw_depth is None or raw_depth.strip() == "":
+        return None
+    try:
+        depth = int(raw_depth.strip())
+    except ValueError:
+        raise DRFValidationError({"max_depth": "max_depth must be a non-negative integer."})
+    if depth < 0:
+        raise DRFValidationError({"max_depth": "max_depth cannot be negative."})
+    return depth
+
+
+class VolumeSummaryView(GenericAPIView):
+    """
+    Return live PBV, team BV, group BV (depths 1-3), total BV, active frontline count,
+    and rank progression data for the authenticated member.
+    """
+
+    serializer_class = VolumeSummarySerializer
+    permission_classes = [IsApprovedActiveMember]
+
+    @extend_schema(
+        summary="Get live VolumeEngine summary and rank progression for current member",
+        parameters=[
+            OpenApiParameter(
+                name="cycle",
+                type=str,
+                required=False,
+                description="Cycle ID or YYYY-MM period. Defaults to latest cycle.",
+            ),
+            OpenApiParameter(
+                name="max_depth",
+                type=int,
+                required=False,
+                description="Optional team volume max depth.",
+            ),
+        ],
+        responses={200: VolumeSummarySerializer},
+    )
+    def get(self, request):
+        member = request.user.member_profile
+        raw_cycle = request.query_params.get("cycle")
+        max_depth = _parse_optional_depth(request.query_params.get("max_depth"))
+
+        if raw_cycle:
+            cycle = _resolve_cycle_param(raw_cycle)
+        else:
+            cycle = MonthlyCommissionCycle.objects.order_by("-period").first()
+
+        active_config = MLMSystemConfig.objects.filter(is_active=True).first()
+        current_rank = member.current_rank
+        next_rank = _resolve_next_rank(current_rank)
+
+        try:
+            effective_max_depth = _get_effective_max_depth(max_depth)
+            active_direct_count = get_direct_members(member, active_only=True).count()
+
+            if cycle is None:
+                personal_bv = Decimal("0.00")
+                team_bv = Decimal("0.00")
+                group_bv_depth_3 = Decimal("0.00")
+                total_bv = Decimal("0.00")
+                eligible_orders_count = 0
+            else:
+                personal_bv = get_member_personal_volume(member=member, cycle=cycle)
+                team_bv = get_member_team_volume(
+                    member=member,
+                    cycle=cycle,
+                    max_depth=max_depth,
+                    include_personal=False,
+                )
+                group_bv_depth_3 = get_member_team_volume(
+                    member=member,
+                    cycle=cycle,
+                    max_depth=3,
+                    include_personal=False,
+                )
+                if max_depth is None:
+                    total_bv = calculate_period_volume(
+                        member=member,
+                        cycle=cycle,
+                        include_team=True,
+                    )
+                else:
+                    total_bv = (personal_bv + team_bv).quantize(Decimal("0.01"))
+                eligible_orders_count = get_eligible_orders(
+                    member=member,
+                    cycle=cycle,
+                ).count()
+        except DjangoValidationError as exc:
+            raise _django_to_drf_validation_error(exc)
+
+        payload = {
+            "cycle_id": cycle.pk if cycle else None,
+            "period": cycle.period if cycle else None,
+            "cycle_status": cycle.status if cycle else None,
+            "max_depth": effective_max_depth,
+            "personal_bv": personal_bv,
+            "team_bv": team_bv,
+            "group_bv_depth_3": group_bv_depth_3,
+            "total_bv": total_bv,
+            "eligible_orders_count": eligible_orders_count,
+            "active_direct_count": active_direct_count,
+            "min_monthly_pbv": active_config.min_monthly_pbv if active_config else None,
+            "current_rank": _serialize_rank_tier(current_rank),
+            "next_rank": _serialize_rank_tier(next_rank),
+        }
+
+        return Response(
+            VolumeSummarySerializer(payload).data,
+            status=status.HTTP_200_OK,
+        )
+
+
+class EligibleOrdersVolumeView(GenericAPIView):
+    """
+    List orders eligible for BV calculation in a cycle for the authenticated member.
+    Reuses `Commission.services.get_eligible_orders` and `calculate_order_volume`.
+    """
+
+    serializer_class = EligibleOrderVolumeSerializer
+    permission_classes = [IsApprovedActiveMember]
+
+    @extend_schema(
+        summary="List eligible orders and verified BV for a cycle",
+        parameters=[
+            OpenApiParameter(
+                name="cycle",
+                type=str,
+                required=False,
+                description="Cycle ID or YYYY-MM period. Defaults to latest cycle.",
+            ),
+            OpenApiParameter(
+                name="statuses",
+                type=str,
+                required=False,
+                description="Comma-separated Order statuses (e.g. SHIPPED,DELIVERED).",
+            ),
+        ],
+        responses={200: EligibleOrderVolumeSerializer(many=True)},
+    )
+    def get(self, request):
+        member = request.user.member_profile
+        raw_cycle = request.query_params.get("cycle")
+        raw_statuses = request.query_params.get("statuses")
+
+        if raw_cycle:
+            cycle = _resolve_cycle_param(raw_cycle)
+        else:
+            cycle = MonthlyCommissionCycle.objects.order_by("-period").first()
+
+        if cycle is None:
+            return Response([], status=status.HTTP_200_OK)
+
+        statuses = None
+        if raw_statuses and raw_statuses.strip():
+            statuses = [
+                part.strip().upper()
+                for part in raw_statuses.split(",")
+                if part.strip()
+            ]
+
+        try:
+            orders = list(
+                get_eligible_orders(
+                    member=member,
+                    cycle=cycle,
+                    statuses=statuses,
+                ).select_related("commission_cycle")
+            )
+            payload = [
+                {
+                    "id": order.pk,
+                    "order_number": order.order_number,
+                    "status": order.status,
+                    "commission_cycle": order.commission_cycle_id,
+                    "cycle_period": order.commission_cycle.period if order.commission_cycle_id else None,
+                    "calculated_bv": calculate_order_volume(order),
+                    "stored_total_bv": order.total_bv,
+                    "created_at": order.created_at,
+                    "shipped_at": order.shipped_at,
+                    "delivered_at": order.delivered_at,
+                }
+                for order in orders
+            ]
+        except DjangoValidationError as exc:
+            raise _django_to_drf_validation_error(exc)
+
+        return Response(
+            EligibleOrderVolumeSerializer(payload, many=True).data,
+            status=status.HTTP_200_OK,
+        )
+
+
+class OrderVolumeDetailView(GenericAPIView):
+    """
+    Calculate and return verified BV for a single order owned by the current member.
+    Reuses `Commission.services.calculate_order_volume`.
+    """
+
+    serializer_class = EligibleOrderVolumeSerializer
+    permission_classes = [IsApprovedActiveMember]
+
+    @extend_schema(
+        summary="Get verified BV for a single order owned by the current member",
+        responses={200: EligibleOrderVolumeSerializer},
+    )
+    def get(self, request, order_id):
+        order = (
+            Order.objects
+            .select_related("commission_cycle")
+            .filter(
+                pk=order_id,
+                member=request.user.member_profile,
+            )
+            .first()
+        )
+        if order is None:
+            return Response(
+                {"detail": "Order not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        try:
+            calculated_bv = calculate_order_volume(order)
+        except DjangoValidationError as exc:
+            raise _django_to_drf_validation_error(exc)
+
+        payload = {
+            "id": order.pk,
+            "order_number": order.order_number,
+            "status": order.status,
+            "commission_cycle": order.commission_cycle_id,
+            "cycle_period": order.commission_cycle.period if order.commission_cycle_id else None,
+            "calculated_bv": calculated_bv,
+            "stored_total_bv": order.total_bv,
+            "created_at": order.created_at,
+            "shipped_at": order.shipped_at,
+            "delivered_at": order.delivered_at,
+        }
+
+        return Response(
+            EligibleOrderVolumeSerializer(payload).data,
             status=status.HTTP_200_OK,
         )

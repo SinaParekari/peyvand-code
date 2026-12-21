@@ -153,3 +153,47 @@ class CommissionCancelSerializer(serializers.Serializer):
         allow_blank=False,
         trim_whitespace=True,
     )
+
+
+#region VolumeEngine Serializers
+class RankTierSummarySerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    name = serializers.CharField()
+    tier_order = serializers.IntegerField()
+    required_pbv = serializers.DecimalField(max_digits=12, decimal_places=2)
+    required_group_bv = serializers.DecimalField(max_digits=12, decimal_places=2)
+    required_qualified_frontline = serializers.IntegerField()
+
+
+class VolumeSummarySerializer(serializers.Serializer):
+    cycle_id = serializers.IntegerField(allow_null=True)
+    period = serializers.CharField(allow_null=True)
+    cycle_status = serializers.CharField(allow_null=True)
+    max_depth = serializers.IntegerField()
+    personal_bv = serializers.DecimalField(max_digits=16, decimal_places=2)
+    team_bv = serializers.DecimalField(max_digits=16, decimal_places=2)
+    group_bv_depth_3 = serializers.DecimalField(max_digits=16, decimal_places=2)
+    total_bv = serializers.DecimalField(max_digits=16, decimal_places=2)
+    eligible_orders_count = serializers.IntegerField()
+    active_direct_count = serializers.IntegerField()
+    min_monthly_pbv = serializers.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        allow_null=True,
+    )
+    current_rank = RankTierSummarySerializer(allow_null=True)
+    next_rank = RankTierSummarySerializer(allow_null=True)
+
+
+class EligibleOrderVolumeSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    order_number = serializers.CharField()
+    status = serializers.CharField()
+    commission_cycle = serializers.IntegerField(allow_null=True)
+    cycle_period = serializers.CharField(allow_null=True)
+    calculated_bv = serializers.DecimalField(max_digits=16, decimal_places=2)
+    stored_total_bv = serializers.DecimalField(max_digits=16, decimal_places=2)
+    created_at = serializers.DateTimeField()
+    shipped_at = serializers.DateTimeField(allow_null=True)
+    delivered_at = serializers.DateTimeField(allow_null=True)
+#endregion
