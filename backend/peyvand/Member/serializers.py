@@ -130,6 +130,7 @@ class CurrentMemberProfileSerializer(serializers.ModelSerializer):
             "approval_status",
             "membership_status",
             "tree_depth",
+            "iban",
             "created_at",
         ]
         read_only_fields = fields
@@ -161,7 +162,21 @@ class CurrentUserSerializer(serializers.ModelSerializer):
 
         return CurrentMemberProfileSerializer(profile).data
 
+import re
+
+
+IRAN_IBAN_REGEX = re.compile(r"^IR[0-9]{24}$")
+
+
 class CurrentUserUpdateSerializer(serializers.ModelSerializer):
+    iban = serializers.CharField(
+        max_length=40,
+        required=False,
+        allow_blank=True,
+        allow_null=True,
+        write_only=True,
+    )
+
     class Meta:
         model = User
         fields = [
@@ -170,7 +185,38 @@ class CurrentUserUpdateSerializer(serializers.ModelSerializer):
             "email",
             "address",
             "city",
+            "iban",
         ]
+
+    def validate_iban(self, value):
+        if value is None:
+            return None
+        cleaned = "".join(str(value).split()).upper()
+        if not cleaned:
+            return None
+        if not IRAN_IBAN_REGEX.match(cleaned):
+            raise serializers.ValidationError(
+                "Enter a valid Iranian IBAN (IR followed by 24 digits)."
+            )
+        return cleaned
+
+    def update(self, instance, validated_data):
+        has_iban = "iban" in validated_data
+        iban_value = validated_data.pop("iban", None)
+
+        instance = super().update(instance, validated_data)
+
+        if has_iban:
+            try:
+                profile = instance.member_profile
+            except MemberProfile.DoesNotExist:
+                profile = None
+
+            if profile is not None:
+                profile.iban = iban_value
+                profile.save(update_fields=["iban", "updated_at"])
+
+        return instance
 
 class ChangePasswordSerializer(serializers.Serializer):
     old_password = serializers.CharField(
