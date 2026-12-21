@@ -1,15 +1,14 @@
 /**
- * Frontend-only service for the public customer order payment flow (`PUBLIC_MOCK_LINK`).
+ * Service for the public customer order payment flow (`PUBLIC_MOCK_LINK`).
  * Customers do NOT have accounts, so all calls use `skipAuth: true` and `skipAuthRefresh: true`.
  *
- * Planned Django REST endpoints (not yet exposed in backend):
- * - GET  /api/orders/public/<token>/              -> customer-safe order summary (retail prices ONLY)
- * - POST /api/orders/public/<token>/pay/          -> initiates Zibal payment, returns `{ payment_url, track_id }`
- * - GET  /api/orders/payments/zibal/callback/     -> verifies Zibal callback
+ * Backend endpoints:
+ * - GET  /api/orders/public/<token>/          -> customer-safe order summary (retail prices ONLY)
+ * - POST /api/orders/public/<token>/pay/      -> initiates Zibal test payment, returns `{ payment_url, track_id, order_number, amount }`
+ * - GET  /api/orders/payments/zibal/callback/ -> verifies Zibal callback, marks order PAID, redirects to React receipt
+ *   (retail profit is credited to the member's wallet later when admin marks the order DELIVERED)
  *
- * Until those backend endpoints are added, this service provides realistic preview data
- * (including `/pay/demo-order`, `/pay/demo-paid`, and `/pay/demo-cancelled`) so the UI
- * can be reviewed and tested immediately.
+ * Preview mock data is strictly limited to `demo-*` tokens (e.g. `/pay/demo-order`, `/pay/demo-paid`, `/pay/demo-cancelled`).
  */
 import { apiClient, parseApiError } from './apiClient.js';
 import { formatIranPhoneLocal } from '../utils/authValidators.js';
@@ -142,8 +141,7 @@ function getPreviewOrder(token) {
 export const publicOrderPaymentService = {
   /**
    * Fetch public customer-safe order details by `public_payment_token`.
-   * Falls back to preview data only for demo tokens or when the backend endpoint
-   * has not been created yet (404 / network error).
+   * Preview fallback is used strictly for `demo-*` tokens.
    */
   async getPublicOrder(token) {
     const cleanToken = String(token || '').trim();
@@ -175,11 +173,11 @@ export const publicOrderPaymentService = {
       };
     } catch (error) {
       const status = error?.response?.status;
-      if (status === 404 || !error?.response) {
+      if (status === 404) {
         return {
-          ok: true,
-          isPreview: true,
-          order: normalizePublicOrder(getPreviewOrder(cleanToken), cleanToken, true),
+          ok: false,
+          status: 404,
+          message: 'لینک پرداخت یافت نشد یا نامعتبر است.',
         };
       }
 
@@ -227,11 +225,18 @@ export const publicOrderPaymentService = {
         { skipAuth: true, skipAuthRefresh: true }
       );
       const data = response.data || {};
+      if (!data.payment_url) {
+        return {
+          ok: false,
+          status: response.status || 502,
+          message: 'آدرس انتقال به درگاه پرداخت از سرور دریافت نشد.',
+        };
+      }
       return {
         ok: true,
         isPreview: false,
         trackId: String(data.track_id ?? ''),
-        paymentUrl: data.payment_url || '',
+        paymentUrl: data.payment_url,
       };
     } catch (error) {
       const parsed = parseApiError(

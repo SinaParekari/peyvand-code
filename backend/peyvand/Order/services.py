@@ -16,7 +16,7 @@ from Product.models import Product
 from History.services import record_order_status_history
 from CustomerContact.services import validate_customer_ownership
 from Wallet.models import Wallet, LedgerEntry
-from Wallet.services import credit_wallet, debit_wallet
+from Wallet.services import credit_wallet, debit_wallet, get_member_wallet
 
 from datetime import datetime
 from django.utils import timezone
@@ -360,6 +360,77 @@ def update_order_item(
 
 
 @transaction.atomic
+def mark_order_processing(
+    order: Order,
+    actor: User,
+) -> Order:
+
+    try:
+        order = Order.objects.select_for_update().get(pk=order.pk)
+    except Order.DoesNotExist:
+        raise ValidationError("Order does not exist.")
+
+    if order.status != Order.Status.PAID:
+        raise ValidationError(
+            "Only paid orders can be marked as processing."
+        )
+
+    order = change_order_status(
+        order=order,
+        new_status=Order.Status.PROCESSING,
+        actor=actor,
+        reason="Order moved to processing.",
+    )
+
+    return order
+
+
+@transaction.atomic
+def mark_order_shipped(
+    order: Order,
+    actor: User,
+    tracking_code: str | None = None,
+    shipped_at: datetime | None = None,
+) -> Order:
+
+    try:
+        order = Order.objects.select_for_update().get(pk=order.pk)
+    except Order.DoesNotExist:
+        raise ValidationError("Order does not exist.")
+
+    if order.status != Order.Status.PROCESSING:
+        raise ValidationError(
+            "Only processing orders can be marked as shipped."
+        )
+
+    shipped_at = shipped_at or timezone.now()
+    update_fields = ["shipped_at", "updated_at"]
+    order.shipped_at = shipped_at
+
+    if tracking_code is not None:
+        cleaned_code = tracking_code.strip()
+        if cleaned_code:
+            order.tracking_code = cleaned_code
+            update_fields.append("tracking_code")
+
+    order.save(update_fields=update_fields)
+
+    metadata = {"shipped_at": shipped_at.isoformat()}
+    if order.tracking_code:
+        metadata["tracking_code"] = order.tracking_code
+
+    order = change_order_status(
+        order=order,
+        new_status=Order.Status.SHIPPED,
+        actor=actor,
+        reason="Order shipped to customer.",
+        metadata=metadata,
+    )
+
+    return order
+
+
+@transaction.atomic
 def mark_order_delivered(
     order: Order,
     actor: User,
@@ -456,7 +527,14 @@ def settle_order_retail_profit(
         if order.total_profit <= 0:
             return order
 
-        wallet = Wallet.objects.get(member=order.member)
+        profit_key = f"{LedgerEntry.SourceType.RETAIL_PROFIT}:{order.pk}:CREDIT"
+        if LedgerEntry.objects.filter(idempotency_key=profit_key).exists():
+            return order
+
+        wallet = get_member_wallet(
+            member=order.member,
+            create_if_missing=True,
+        )
 
         if not wallet.is_active:
             raise ValidationError("Member wallet is inactive.")

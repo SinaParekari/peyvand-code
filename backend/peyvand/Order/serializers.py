@@ -55,6 +55,7 @@ class OrderDetailSerializer(serializers.ModelSerializer):
             "status",
             "payment_method",
             "profit_settlement_method",
+            "public_payment_token",
             "tracking_code",
             "recipient_name",
             "recipient_phone",
@@ -99,3 +100,64 @@ class OrderCancelSerializer(serializers.Serializer):
         allow_blank=False,
         trim_whitespace=True,
     )
+
+
+class PublicOrderItemSerializer(serializers.ModelSerializer):
+    name = serializers.SerializerMethodField()
+    sku = serializers.SerializerMethodField()
+
+    class Meta:
+        model = OrderItem
+        fields = [
+            "id",
+            "name",
+            "sku",
+            "quantity",
+            "unit_retail_price",
+            "total_retail_price",
+        ]
+        read_only_fields = fields
+
+    def get_name(self, obj: OrderItem) -> str:
+        snapshot = obj.product_snapshot if isinstance(obj.product_snapshot, dict) else {}
+        return str(snapshot.get("name") or "")
+
+    def get_sku(self, obj: OrderItem) -> str:
+        snapshot = obj.product_snapshot if isinstance(obj.product_snapshot, dict) else {}
+        return str(snapshot.get("sku") or "")
+
+
+class PublicOrderSerializer(serializers.ModelSerializer):
+    items = PublicOrderItemSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = Order
+        fields = [
+            "order_number",
+            "status",
+            "recipient_name",
+            "recipient_phone",
+            "shipping_address",
+            "shipping_postal_code",
+            "total_retail_price",
+            "tracking_code",
+            "created_at",
+            "paid_at",
+            "items",
+        ]
+        read_only_fields = fields
+
+
+class PublicOrderPayResponseSerializer(serializers.Serializer):
+    payment_url = serializers.URLField()
+    track_id = serializers.CharField()
+    order_number = serializers.CharField()
+    amount = serializers.DecimalField(max_digits=14, decimal_places=2)
+
+
+class PublicOrderCallbackResponseSerializer(serializers.Serializer):
+    success = serializers.BooleanField()
+    message = serializers.CharField()
+    order_number = serializers.CharField(required=False, allow_blank=True)
+    track_id = serializers.CharField(required=False, allow_blank=True)
+    amount = serializers.CharField(required=False, allow_blank=True)

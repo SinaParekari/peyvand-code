@@ -6,7 +6,11 @@ from django.contrib import admin, messages
 from django.core.exceptions import ValidationError
 
 from .models import Order, OrderItem
-from .services import mark_order_delivered
+from .services import (
+    mark_order_delivered,
+    mark_order_processing,
+    mark_order_shipped,
+)
 
 class OrderItemInline(admin.TabularInline):
     model = OrderItem
@@ -171,13 +175,87 @@ class OrderAdmin(admin.ModelAdmin):
         "updated_at",
     )
 
+    actions = (
+        "mark_orders_processing",
+        "mark_orders_shipped",
+        "mark_orders_delivered",
+    )
+
     def has_add_permission(self, request):
         return False
 
     def has_delete_permission(self, request, obj=None):
         return False
 
-    @admin.action(description="Mark selected orders as delivered")
+    @admin.action(description="Mark selected orders as processing")
+    def mark_orders_processing(modeladmin, request, queryset):
+
+        success_count = 0
+        error_count = 0
+
+        for order in queryset:
+            try:
+                mark_order_processing(
+                    order=order,
+                    actor=request.user,
+                )
+                success_count += 1
+
+            except ValidationError as exc:
+                error_count += 1
+
+                messages.error(
+                    request,
+                    f"{order.order_number}: {exc}",
+                )
+
+        if success_count:
+            messages.success(
+                request,
+                f"{success_count} order(s) marked as processing.",
+            )
+
+        if error_count:
+            messages.warning(
+                request,
+                f"{error_count} order(s) could not be moved to processing.",
+            )
+
+    @admin.action(description="Mark selected orders as shipped")
+    def mark_orders_shipped(modeladmin, request, queryset):
+
+        success_count = 0
+        error_count = 0
+
+        for order in queryset:
+            try:
+                mark_order_shipped(
+                    order=order,
+                    actor=request.user,
+                )
+                success_count += 1
+
+            except ValidationError as exc:
+                error_count += 1
+
+                messages.error(
+                    request,
+                    f"{order.order_number}: {exc}",
+                )
+
+        if success_count:
+            messages.success(
+                request,
+                f"{success_count} order(s) marked as shipped.",
+            )
+
+        if error_count:
+            messages.warning(
+                request,
+                f"{error_count} order(s) could not be marked as shipped.",
+            )
+
+    @admin.action(description="Mark selected orders as delivered (settles retail profit)")
     def mark_orders_delivered(modeladmin, request, queryset):
 
         success_count = 0

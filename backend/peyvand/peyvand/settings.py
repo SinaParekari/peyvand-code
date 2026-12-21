@@ -177,6 +177,11 @@ ZIBAL_CALLBACK_URL = env(
     default="http://127.0.0.1:8000/api/wallet/payments/zibal/callback/",
 )
 
+ZIBAL_ORDER_CALLBACK_URL = env(
+    "ZIBAL_ORDER_CALLBACK_URL",
+    default="http://127.0.0.1:8000/api/orders/payments/zibal/callback/",
+)
+
 FRONTEND_URL = env(
     "FRONTEND_URL",
     default="http://localhost:3000",

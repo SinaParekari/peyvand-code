@@ -15,6 +15,7 @@ from CustomerContact.models import CustomerContact
 from Wallet.services import complete_topup
 from Payment.models import PayoutRequest
 from Wallet.services import debit_wallet, credit_wallet
+from History.services import record_order_status_history
 from MLMConfig.models import MLMSystemConfig
 from Member.models import MemberProfile
 
@@ -727,6 +728,18 @@ def confirm_payment(
 
         payment.save(
             update_fields=["status", "paid_at"]
+        )
+
+        record_order_status_history(
+            order=order,
+            previous_status=Order.Status.PENDING,
+            new_status=Order.Status.PAID,
+            changed_by=actor,
+            reason="Order paid successfully via Zibal gateway.",
+            metadata={
+                "payment_id": payment.pk,
+                "track_id": payment.provider_transaction_id,
+            },
         )
 
     # Confirm WalletTopUp payment

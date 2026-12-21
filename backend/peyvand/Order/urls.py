@@ -1,5 +1,12 @@
 from django.urls import path
-from Order.views import OrderListAPIView, OrderDetailAPIView, OrderCancelAPIView
+from Order.views import (
+    OrderCancelAPIView,
+    OrderDetailAPIView,
+    OrderListAPIView,
+    PublicOrderDetailAPIView,
+    PublicOrderPayAPIView,
+    PublicOrderZibalCallbackView,
+)
 
 urlpatterns = [
     path("", OrderListAPIView.as_view(), name="order-list"),
@@ -8,5 +15,20 @@ urlpatterns = [
         "<int:pk>/cancel/",
         OrderCancelAPIView.as_view(),
         name="order-cancel",
+    ),
+    path(
+        "public/<uuid:token>/",
+        PublicOrderDetailAPIView.as_view(),
+        name="public-order-detail",
+    ),
+    path(
+        "public/<uuid:token>/pay/",
+        PublicOrderPayAPIView.as_view(),
+        name="public-order-pay",
+    ),
+    path(
+        "payments/zibal/callback/",
+        PublicOrderZibalCallbackView.as_view(),
+        name="order-zibal-callback",
     ),
 ]
