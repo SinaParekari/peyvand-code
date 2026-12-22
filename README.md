@@ -110,7 +110,7 @@ copy .env.example .env
 cp .env.example .env
 ```
 
-Configure the required values in `.env`, including database credentials, Django secret key, allowed hosts, and payment gateway settings.
+Configure the required values in `backend/peyvand/.env`, including database credentials, Django secret key, allowed hosts, and payment gateway settings.
 
 ### 3. Pull Docker Images
 
@@ -201,7 +201,7 @@ peyvand-code/
 
 ## Security
 
-- Never commit your `.env` file.
+- Never commit your `backend/peyvand/.env` file.
 - Use strong database credentials.
 - Keep Django `DEBUG=False` in production.
 - Use HTTPS for public deployments.

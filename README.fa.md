@@ -1,6 +1,6 @@
-[English](README.md) | [فارسی](README.fa.md)
+[English](backend/peyvand/README.md) | [فارسی](README.fa.md)
 
-[English](README.md) | [فارسی](README.fa.md)
+[English](backend/peyvand/README.md) | [فارسی](README.fa.md)
 
 # PEYVAND
 
@@ -118,7 +118,7 @@ copy .env.example .env
 cp .env.example .env
 ```
 
-سپس مقادیر موردنیاز را در فایل `.env` تنظیم کنید؛ از جمله اطلاعات پایگاه داده، کلید محرمانه Django، دامنه‌های مجاز و تنظیمات درگاه پرداخت.
+سپس مقادیر موردنیاز را در فایل `backend/peyvand/.env` تنظیم کنید؛ از جمله اطلاعات پایگاه داده، کلید محرمانه Django، دامنه‌های مجاز و تنظیمات درگاه پرداخت.
 
 ### ۳. دریافت Docker Imageها
 
@@ -216,7 +216,7 @@ peyvand-code/
 
 ## نکات امنیتی
 
-- هرگز فایل `.env` را در GitHub منتشر نکنید.
+- هرگز فایل `backend/peyvand/.env` را در GitHub منتشر نکنید.
 - از رمز عبور قوی برای پایگاه داده استفاده کنید.
 - در محیط Production مقدار `DEBUG=False` باشد.
 - برای استقرار عمومی از HTTPS استفاده کنید.
