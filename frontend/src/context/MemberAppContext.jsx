@@ -1,12 +1,37 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { INITIAL_MEMBER_PROFILE, INITIAL_NOTIFICATIONS } from '../data/mock/memberData.js';
+import { INITIAL_NOTIFICATIONS } from '../data/mock/memberData.js';
 import { customerApiService } from '../services/customerApiService.js';
 import { orderApiService } from '../services/orderApiService.js';
 import { walletApiService } from '../services/walletApiService.js';
 import { payoutApiService } from '../services/payoutApiService.js';
+import { networkApiService } from '../services/networkApiService.js';
+import { commissionApiService } from '../services/commissionApiService.js';
 import { authService } from '../services/authService.js';
 import { setAuthFailureHandler } from '../services/apiClient.js';
 import { USER_ROLES, evaluateMemberAccess } from '../utils/authValidators.js';
+
+const EMPTY_PROFILE = {
+  id: '',
+  memberCode: '',
+  username: '',
+  firstName: '',
+  lastName: '',
+  fullName: '',
+  phone: '',
+  email: '',
+  city: '',
+  province: '',
+  address: '',
+  iban: '',
+  accountStatus: '',
+  registrationDate: '',
+  currentRank: 'بدون رتبه',
+  currentRankCode: '',
+  referralCode: '',
+  referralLink: '',
+  sponsor: null,
+  role: null,
+};
 
 const EMPTY_WALLET = {
   balance: 0,
@@ -57,7 +82,8 @@ function mergeUserIntoProfile(prevProfile, user) {
 }
 
 export function MemberAppProvider({ children }) {
-  const [profile, setProfile] = useState(INITIAL_MEMBER_PROFILE);
+  const [profile, setProfile] = useState(EMPTY_PROFILE);
+  const [profileMetaLoading, setProfileMetaLoading] = useState(false);
   const [notifications, setNotifications] = useState(INITIAL_NOTIFICATIONS);
   const [customers, setCustomers] = useState([]);
   const [customersLoading, setCustomersLoading] = useState(false);
@@ -91,7 +117,7 @@ export function MemberAppProvider({ children }) {
     authService.logout();
     setAuthUser(null);
     setLoggedOut(true);
-    setProfile(INITIAL_MEMBER_PROFILE);
+    setProfile(EMPTY_PROFILE);
     setCustomers([]);
     setCustomersError('');
     setOrders([]);
@@ -103,6 +129,45 @@ export function MemberAppProvider({ children }) {
     setTopUpRequests([]);
     setPayoutRequests([]);
     setPayoutsError('');
+  }, []);
+
+  const fetchProfileMeta = useCallback(async () => {
+    if (!authService.hasStoredSession()) {
+      setProfile((prev) => ({
+        ...prev,
+        currentRank: 'بدون رتبه',
+        sponsor: null,
+      }));
+      return;
+    }
+    setProfileMetaLoading(true);
+    try {
+      const [networkRes, volumeRes] = await Promise.all([
+        networkApiService.getSummary(),
+        commissionApiService.getVolumeSummary(),
+      ]);
+
+      setProfile((prev) => {
+        const next = { ...prev };
+        if (networkRes.ok && networkRes.summary) {
+          const sp = networkRes.summary.sponsor;
+          next.sponsor = sp
+            ? {
+                id: sp.id,
+                memberCode: sp.memberCode || '—',
+                fullName: sp.fullName || '—',
+                rank: sp.rank || 'بدون رتبه',
+              }
+            : null;
+        }
+        if (volumeRes.ok && volumeRes.volume) {
+          next.currentRank = volumeRes.volume.currentRank?.name || 'بدون رتبه';
+        }
+        return next;
+      });
+    } finally {
+      setProfileMetaLoading(false);
+    }
   }, []);
 
   const fetchWallet = useCallback(async () => {
@@ -245,7 +310,7 @@ export function MemberAppProvider({ children }) {
     setAuthFailureHandler(() => {
       setAuthUser(null);
       setLoggedOut(true);
-      setProfile(INITIAL_MEMBER_PROFILE);
+      setProfile(EMPTY_PROFILE);
       setCustomers([]);
       setCustomersError('');
       setOrders([]);
@@ -276,6 +341,7 @@ export function MemberAppProvider({ children }) {
         membershipStatus: authUser.member_profile.membership_status,
       });
       if (access.allowed) {
+        fetchProfileMeta();
         fetchCustomers({ limit: 100, offset: 0 });
         fetchOrders();
         fetchWallet();
@@ -283,7 +349,7 @@ export function MemberAppProvider({ children }) {
         fetchPayouts();
       }
     }
-  }, [authUser, fetchCustomers, fetchOrders, fetchWallet, fetchTransactions, fetchPayouts]);
+  }, [authUser, fetchProfileMeta, fetchCustomers, fetchOrders, fetchWallet, fetchTransactions, fetchPayouts]);
 
   const addCustomer = useCallback(
     async (payload) => {
@@ -405,6 +471,8 @@ export function MemberAppProvider({ children }) {
   const value = useMemo(
     () => ({
       profile,
+      profileMetaLoading,
+      fetchProfileMeta,
       notifications,
       customers,
       customersLoading,
@@ -446,6 +514,8 @@ export function MemberAppProvider({ children }) {
     }),
     [
       profile,
+      profileMetaLoading,
+      fetchProfileMeta,
       notifications,
       customers,
       customersLoading,

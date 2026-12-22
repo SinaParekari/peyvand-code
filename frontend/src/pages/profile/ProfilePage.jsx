@@ -10,7 +10,7 @@ import { authService } from '../../services/authService.js';
 import { validatePasswordChange, validateProfileForm } from '../../utils/validators.js';
 
 export default function ProfilePage() {
-  const { profile, updateProfile } = useMemberApp();
+  const { profile, profileMetaLoading, fetchProfileMeta, updateProfile } = useMemberApp();
   const { showToast } = useToast();
 
   const [profileForm, setProfileForm] = useState({
@@ -49,6 +49,10 @@ export default function ProfilePage() {
       iban: profile.iban || '',
     });
   }, [profile]);
+
+  useEffect(() => {
+    fetchProfileMeta();
+  }, [fetchProfileMeta]);
 
   const handleProfileSave = async (e) => {
     e.preventDefault();
@@ -333,11 +337,11 @@ export default function ProfilePage() {
                 {(profile.fullName || 'ع').slice(0, 1)}
               </div>
               <div className="relative z-10 min-w-0">
-                <p className="text-base font-bold text-white truncate">{profile.fullName}</p>
+                <p className="text-base font-bold text-white truncate">{profile.fullName || '—'}</p>
                 <p className="text-xs text-[#B7C6DC] mt-0.5 flex items-center gap-1.5">
-                  <span>{profile.currentRank}</span>
+                  <span>{profileMetaLoading ? 'در حال دریافت...' : profile.currentRank || 'بدون رتبه'}</span>
                   <span className="text-white/30">•</span>
-                  <span className="font-numeric text-[#5CEAD5]" dir="ltr">{profile.memberCode}</span>
+                  <span className="font-numeric text-[#5CEAD5]" dir="ltr">{profile.memberCode || '—'}</span>
                 </p>
               </div>
             </div>
@@ -350,25 +354,33 @@ export default function ProfilePage() {
             <div className="space-y-2.5 text-sm">
               <div className="flex items-center justify-between py-1.5 border-b border-[#E3E8F0]">
                 <span className="text-[#64748B]">تاریخ عضویت</span>
-                <span className="font-numeric font-medium text-[#182230]">{profile.registrationDate}</span>
+                <span className="font-numeric font-medium text-[#182230]">{profile.registrationDate || '—'}</span>
               </div>
               <div className="flex items-center justify-between py-1.5 border-b border-[#E3E8F0]">
                 <span className="text-[#64748B]">رتبه فعلی</span>
-                <span className="font-medium text-[#3867E8]">{profile.currentRank}</span>
+                <span className="font-medium text-[#3867E8]">
+                  {profileMetaLoading ? 'در حال دریافت...' : profile.currentRank || 'بدون رتبه'}
+                </span>
               </div>
               <div className="flex items-center justify-between py-1.5 border-b border-[#E3E8F0]">
                 <span className="text-[#64748B]">نام حامی مستقیم (Sponsor)</span>
-                <span className="font-semibold text-[#182230]">{profile.sponsor.fullName}</span>
+                <span className="font-semibold text-[#182230]">
+                  {profileMetaLoading
+                    ? 'در حال دریافت...'
+                    : profile.sponsor?.fullName || 'بدون حامی مستقیم (عضو ریشه)'}
+                </span>
               </div>
               <div className="flex items-center justify-between py-1.5 border-b border-[#E3E8F0]">
                 <span className="text-[#64748B]">کد عضویت حامی</span>
                 <span className="font-numeric text-[#182230]" dir="ltr">
-                  {profile.sponsor.memberCode}
+                  {profile.sponsor?.memberCode || '—'}
                 </span>
               </div>
               <div className="flex items-center justify-between py-1.5">
                 <span className="text-[#64748B]">رتبه حامی</span>
-                <span className="text-[#182230]">{profile.sponsor.rank}</span>
+                <span className="text-[#182230]">
+                  {profile.sponsor ? profile.sponsor.rank || 'بدون رتبه' : '—'}
+                </span>
               </div>
             </div>
 
