@@ -161,10 +161,10 @@ export default function ProfilePage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Editable Profile Form */}
-        <section className="lg:col-span-7 bg-white border border-[#E3E8F0] rounded-xl p-6 space-y-5">
-          <div className="flex items-center justify-between pb-3 border-b border-[#E3E8F0]">
+        <section className="lg:col-span-7 surface-card p-6 space-y-5">
+          <div className="flex items-center justify-between pb-4 border-b border-[#E3E8F0]">
             <div>
-              <h2 className="text-base font-semibold text-[#182230]">اطلاعات شخصی و تماس</h2>
+              <h2 className="text-base font-bold text-[#152238]">اطلاعات شخصی و تماس</h2>
               <p className="text-xs text-[#64748B] mt-0.5">
                 فیلدهای نام کاربری، کد عضویت و ساختار معرف صرفاً خواندنی هستند.
               </p>
@@ -310,7 +310,7 @@ export default function ProfilePage() {
               <button
                 type="submit"
                 disabled={profileLoading}
-                className="h-10 px-5 rounded-lg bg-[#3867E8] hover:bg-[#2c55cc] disabled:opacity-60 text-white text-sm font-medium inline-flex items-center gap-2 transition-colors"
+                className="h-10.5 px-6 rounded-xl bg-gradient-to-l from-[#3867E8] to-[#2c55cc] hover:from-[#2f5cd9] hover:to-[#244ab8] disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center gap-2 shadow-[0_6px_16px_-6px_rgba(56,103,232,0.6)] transition-all"
               >
                 {profileLoading ? (
                   <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
@@ -326,11 +326,26 @@ export default function ProfilePage() {
         {/* Side Column: Account & Sponsor Read-Only + Change Password */}
         <div className="lg:col-span-5 space-y-6">
           {/* Read-Only Account & Sponsor Card */}
-          <section className="bg-white border border-[#E3E8F0] rounded-xl p-6 space-y-4">
-            <div className="flex items-center gap-2 pb-3 border-b border-[#E3E8F0]">
-              <UserCheck className="w-4 h-4 text-[#19A995]" />
-              <h2 className="text-sm font-semibold text-[#182230]">اطلاعات عضویت و حامی مستقیم (فقط خواندنی)</h2>
+          <section className="surface-card overflow-hidden">
+            <div className="relative overflow-hidden p-5 bg-gradient-to-l from-[#172640] to-[#122038] text-white flex items-center gap-3.5">
+              <div aria-hidden="true" className="pointer-events-none absolute -top-12 -start-10 w-36 h-36 rounded-full bg-[#19A995]/22 blur-2xl" />
+              <div className="relative z-10 w-12 h-12 rounded-xl bg-gradient-to-br from-[#3867E8] to-[#19A995] text-white font-bold text-lg flex items-center justify-center shrink-0 shadow-md">
+                {(profile.fullName || 'ع').slice(0, 1)}
+              </div>
+              <div className="relative z-10 min-w-0">
+                <p className="text-base font-bold text-white truncate">{profile.fullName}</p>
+                <p className="text-xs text-[#B7C6DC] mt-0.5 flex items-center gap-1.5">
+                  <span>{profile.currentRank}</span>
+                  <span className="text-white/30">•</span>
+                  <span className="font-numeric text-[#5CEAD5]" dir="ltr">{profile.memberCode}</span>
+                </p>
+              </div>
             </div>
+            <div className="p-6 space-y-4">
+              <div className="flex items-center gap-2 pb-3 border-b border-[#E3E8F0]">
+                <UserCheck className="w-4 h-4 text-[#19A995]" />
+                <h2 className="text-sm font-bold text-[#152238]">اطلاعات عضویت و حامی مستقیم (فقط خواندنی)</h2>
+              </div>
 
             <div className="space-y-2.5 text-sm">
               <div className="flex items-center justify-between py-1.5 border-b border-[#E3E8F0]">
@@ -357,16 +372,17 @@ export default function ProfilePage() {
               </div>
             </div>
 
-            <div className="p-3 rounded-lg bg-[#F5F7FB] border border-[#E3E8F0] flex items-start gap-2 text-xs text-[#64748B] leading-relaxed">
+            <div className="p-3.5 rounded-xl bg-[#F5F7FB] border border-[#E3E8F0] flex items-start gap-2.5 text-xs text-[#64748B] leading-relaxed">
               <ShieldCheck className="w-4 h-4 text-[#19A995] shrink-0 mt-0.5" />
               <span>
                 اطلاعات حامی و جایگاه عضو در سلسله‌مراتب شبکه ثابت است و از طریق پنل عضو قابل تغییر نیست.
               </span>
             </div>
+            </div>
           </section>
 
           {/* Change Password Form */}
-          <section className="bg-white border border-[#E3E8F0] rounded-xl p-6 space-y-4">
+          <section className="surface-card p-6 space-y-4">
             <div className="flex items-center gap-2 pb-3 border-b border-[#E3E8F0]">
               <Lock className="w-4 h-4 text-[#3867E8]" />
               <h2 className="text-sm font-semibold text-[#182230]">تغییر رمز عبور</h2>
@@ -466,7 +482,7 @@ export default function ProfilePage() {
               <button
                 type="submit"
                 disabled={pwLoading}
-                className="w-full h-10 rounded-lg bg-[#152238] hover:bg-[#1e3152] disabled:opacity-60 text-white text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors"
+                className="w-full h-10.5 rounded-xl bg-gradient-to-l from-[#152238] to-[#1e3152] hover:from-[#1e3152] hover:to-[#27406b] disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-[0_6px_16px_-6px_rgba(21,34,56,0.45)] transition-all"
               >
                 {pwLoading && <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />}
                 <span>{pwLoading ? 'در حال ذخیره رمز عبور...' : 'ذخیره رمز عبور جدید'}</span>

@@ -17,10 +17,10 @@ export function NetworkNode({
   return (
     <div className="select-none">
       <div
-        className={`flex items-center gap-2.5 p-3 rounded-lg border transition-colors ${
+        className={`flex items-center gap-2.5 p-3 rounded-xl border transition-all duration-150 ${
           isSelected
-            ? 'bg-[#3867E8]/[0.05] border-[#3867E8]'
-            : 'bg-white border-[#E3E8F0] hover:border-[#CBD5E1]'
+            ? 'bg-[#3867E8]/[0.06] border-[#3867E8] shadow-[0_4px_14px_-6px_rgba(56,103,232,0.32)]'
+            : 'bg-white border-[#E3E8F0] hover:border-[#CBD5E1] hover:shadow-2xs'
         }`}
       >
         {hasChildren ? (
@@ -46,11 +46,11 @@ export function NetworkNode({
         >
           <div className="min-w-0 flex items-center gap-3">
             <span
-              className={`w-8 h-8 rounded-lg flex items-center justify-center text-xs font-bold shrink-0 ${
+              className={`w-9 h-9 rounded-xl flex items-center justify-center text-xs font-bold shrink-0 ${
                 depth === 0
-                  ? 'bg-[#152238] text-white'
+                  ? 'bg-gradient-to-br from-[#152238] to-[#27406b] text-white shadow-sm'
                   : depth === 1
-                  ? 'bg-[#19A995]/15 text-[#0F7668]'
+                  ? 'bg-[#19A995]/15 text-[#0F7668] ring-1 ring-[#19A995]/20'
                   : 'bg-[#F5F7FB] text-[#152238] border border-[#E3E8F0]'
               }`}
             >
@@ -130,20 +130,23 @@ export function MemberSummaryCard({ member, onSelectDirect }) {
   }
 
   return (
-    <div className="bg-white border border-[#E3E8F0] rounded-xl overflow-hidden">
-      <div className="p-5 border-b border-[#E3E8F0] flex items-start justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-11 h-11 rounded-lg bg-[#152238] text-white font-bold text-base flex items-center justify-center shrink-0">
+    <div className="surface-card overflow-hidden">
+      <div className="relative overflow-hidden p-5 bg-gradient-to-l from-[#172640] to-[#122038] text-white flex items-start justify-between gap-3">
+        <div aria-hidden="true" className="pointer-events-none absolute -top-10 -start-10 w-32 h-32 rounded-full bg-[#3867E8]/25 blur-2xl" />
+        <div className="relative z-10 flex items-center gap-3 min-w-0">
+          <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-[#3867E8] to-[#19A995] text-white font-bold text-base flex items-center justify-center shrink-0 shadow-md">
             {(member.fullName || 'ع').slice(0, 1)}
           </div>
           <div className="min-w-0">
-            <h3 className="text-base font-bold text-[#182230] truncate">{member.fullName}</h3>
-            <p className="text-xs text-[#64748B] font-numeric mt-0.5" dir="ltr">
+            <h3 className="text-base font-bold text-white truncate">{member.fullName}</h3>
+            <p className="text-xs text-[#B7C6DC] font-numeric mt-0.5" dir="ltr">
               {member.username ? `@${member.username} · ` : ''}{member.memberCode}
             </p>
           </div>
         </div>
-        <StatusBadge status={member.status} />
+        <div className="relative z-10">
+          <StatusBadge status={member.status} />
+        </div>
       </div>
 
       <div className="p-5 space-y-3 text-sm">

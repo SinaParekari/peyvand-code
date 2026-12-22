@@ -127,7 +127,7 @@ export default function NetworkPage() {
               type="button"
               onClick={loadNetwork}
               disabled={loading}
-              className="h-9 px-3.5 rounded-lg bg-white border border-[#E3E8F0] hover:bg-[#F5F7FB] text-xs font-medium text-[#182230] inline-flex items-center gap-1.5 disabled:opacity-60"
+              className="h-9.5 px-3.5 rounded-xl bg-white border border-[#E3E8F0] hover:bg-[#F5F7FB] hover:border-[#CBD5E1] text-xs font-semibold text-[#152238] inline-flex items-center gap-1.5 transition-all disabled:opacity-60"
             >
               <RefreshCw className={`w-3.5 h-3.5 text-[#3867E8] ${loading ? 'animate-spin' : ''}`} />
               <span>بروزرسانی</span>
@@ -136,7 +136,7 @@ export default function NetworkPage() {
               type="button"
               onClick={handleExpandAll}
               disabled={!fullTree}
-              className="h-9 px-3.5 rounded-lg bg-white border border-[#E3E8F0] hover:bg-[#F5F7FB] text-xs font-medium text-[#182230] inline-flex items-center gap-1.5 disabled:opacity-50"
+              className="h-9.5 px-3.5 rounded-xl bg-white border border-[#E3E8F0] hover:bg-[#F5F7FB] hover:border-[#CBD5E1] text-xs font-semibold text-[#152238] inline-flex items-center gap-1.5 transition-all disabled:opacity-50"
             >
               <ChevronsUpDown className="w-3.5 h-3.5 text-[#3867E8]" />
               <span>باز کردن همه سطوح</span>
@@ -145,7 +145,7 @@ export default function NetworkPage() {
               type="button"
               onClick={handleCollapseToDirect}
               disabled={!fullTree}
-              className="h-9 px-3.5 rounded-lg bg-white border border-[#E3E8F0] hover:bg-[#F5F7FB] text-xs font-medium text-[#182230] inline-flex items-center gap-1.5 disabled:opacity-50"
+              className="h-9.5 px-3.5 rounded-xl bg-white border border-[#E3E8F0] hover:bg-[#F5F7FB] hover:border-[#CBD5E1] text-xs font-semibold text-[#152238] inline-flex items-center gap-1.5 transition-all disabled:opacity-50"
             >
               <Minimize2 className="w-3.5 h-3.5 text-[#64748B]" />
               <span>فقط سطح اول</span>
@@ -198,7 +198,7 @@ export default function NetworkPage() {
 
           {/* Tree + Detail Grid */}
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-            <div className="xl:col-span-8 bg-white border border-[#E3E8F0] rounded-xl p-5 space-y-4">
+            <div className="xl:col-span-8 surface-card p-5 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#E3E8F0]">
                 <div>
                   <h2 className="text-sm font-semibold text-[#182230]">درخت تعاملی شبکه زیرمجموعه</h2>

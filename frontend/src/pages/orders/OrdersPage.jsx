@@ -147,7 +147,7 @@ export default function OrdersPage() {
             navigate(`/orders/${row.id}`);
           }}
           aria-label={`مشاهده سفارش ${row.orderNumber}`}
-          className="h-8 px-2.5 rounded-md border border-[#E3E8F0] bg-white hover:bg-[#F5F7FB] text-xs font-medium text-[#182230] inline-flex items-center gap-1"
+          className="h-8 px-3 rounded-lg border border-[#E3E8F0] bg-white hover:bg-[#3867E8]/[0.06] hover:border-[#3867E8]/35 text-xs font-semibold text-[#152238] inline-flex items-center gap-1 transition-all"
         >
           <Eye className="w-3.5 h-3.5 text-[#3867E8]" />
           <span>مشاهده</span>
@@ -164,7 +164,7 @@ export default function OrdersPage() {
         actions={
           <Link
             to="/orders/create"
-            className="h-10 px-4 rounded-lg bg-[#3867E8] hover:bg-[#2c55cc] text-white text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap"
+            className="h-10.5 px-5 rounded-xl bg-gradient-to-l from-[#3867E8] to-[#2c55cc] hover:from-[#2f5cd9] hover:to-[#244ab8] text-white text-sm font-semibold inline-flex items-center gap-2 shadow-[0_6px_16px_-6px_rgba(56,103,232,0.65)] hover:-translate-y-0.5 transition-all whitespace-nowrap"
           >
             <Plus className="w-4 h-4" />
             <span>ثبت سفارش جدید</span>
@@ -173,7 +173,7 @@ export default function OrdersPage() {
       />
 
       {/* Status Filter Bar */}
-      <div className="bg-white border border-[#E3E8F0] rounded-xl p-4 space-y-4">
+      <div className="surface-card p-4.5 space-y-4">
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
           {ORDER_STATUS_FILTERS.map((f) => {
             const count =
@@ -189,13 +189,13 @@ export default function OrdersPage() {
                   setStatusFilter(f.id);
                   setPage(1);
                 }}
-                className={`h-9 px-3 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                className={`h-9 px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all ${
                   active
-                    ? 'bg-[#3867E8] text-white'
-                    : 'bg-[#F5F7FB] text-[#64748B] hover:text-[#182230]'
+                    ? 'bg-[#3867E8] text-white shadow-[0_6px_14px_-6px_rgba(56,103,232,0.7)]'
+                    : 'bg-[#F5F7FB] text-[#64748B] hover:text-[#152238] hover:bg-[#E9EEF7]'
                 }`}
               >
-                {f.label} <span className="font-numeric opacity-80">({count})</span>
+                {f.label} <span className="font-numeric opacity-85">({count})</span>
               </button>
             );
           })}

@@ -170,7 +170,7 @@ export default function CustomersPage() {
             type="button"
             onClick={() => navigate(`/customers/${row.id}`)}
             aria-label={`مشاهده پرونده ${row.fullName}`}
-            className="h-8 px-2.5 rounded-md border border-[#E3E8F0] bg-white hover:bg-[#F5F7FB] text-xs font-medium text-[#182230] inline-flex items-center gap-1"
+            className="h-8 px-3 rounded-lg border border-[#E3E8F0] bg-white hover:bg-[#3867E8]/[0.06] hover:border-[#3867E8]/35 text-xs font-semibold text-[#152238] inline-flex items-center gap-1 transition-all"
           >
             <Eye className="w-3.5 h-3.5 text-[#3867E8]" />
             <span>جزئیات</span>
@@ -180,7 +180,7 @@ export default function CustomersPage() {
             disabled={loadingEditId === row.id}
             onClick={() => handleOpenEdit(row)}
             aria-label={`ویرایش ${row.fullName}`}
-            className="h-8 px-2.5 rounded-md border border-[#E3E8F0] bg-white hover:bg-[#F5F7FB] disabled:opacity-60 text-xs font-medium text-[#182230] inline-flex items-center gap-1"
+            className="h-8 px-3 rounded-lg border border-[#E3E8F0] bg-white hover:bg-[#F5F7FB] hover:border-[#CBD5E1] disabled:opacity-60 text-xs font-semibold text-[#152238] inline-flex items-center gap-1 transition-all"
           >
             {loadingEditId === row.id ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin text-[#64748B]" />
@@ -206,7 +206,7 @@ export default function CustomersPage() {
               setEditingCustomer(null);
               setModalOpen(true);
             }}
-            className="h-10 px-4 rounded-lg bg-[#3867E8] hover:bg-[#2c55cc] text-white text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap"
+            className="h-10.5 px-5 rounded-xl bg-gradient-to-l from-[#3867E8] to-[#2c55cc] hover:from-[#2f5cd9] hover:to-[#244ab8] text-white text-sm font-semibold inline-flex items-center gap-2 shadow-[0_6px_16px_-6px_rgba(56,103,232,0.65)] hover:-translate-y-0.5 transition-all whitespace-nowrap"
           >
             <UserPlus className="w-4 h-4" />
             <span>افزودن مشتری جدید</span>
@@ -215,7 +215,7 @@ export default function CustomersPage() {
       />
 
       {/* Filter Bar */}
-      <div className="bg-white border border-[#E3E8F0] rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="surface-card p-4.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <SearchInput
           value={search}
           onChange={(v) => {

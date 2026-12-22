@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Navigate, Outlet, useNavigate } from 'react-router-dom';
+import { Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import Sidebar, { MobileNavigation } from '../components/layout/Sidebar.jsx';
 import Topbar from '../components/layout/Topbar.jsx';
@@ -8,6 +8,7 @@ import { useMemberApp } from '../context/MemberAppContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 
 export default function MemberLayout() {
+  const location = useLocation();
   const navigate = useNavigate();
   const { profile, authLoading, isAuthenticated, logout } = useMemberApp();
   const { showToast } = useToast();
@@ -27,8 +28,8 @@ export default function MemberLayout() {
 
   if (authLoading) {
     return (
-      <div className="min-h-screen bg-[#F5F7FB] flex items-center justify-center p-6">
-        <div className="bg-white border border-[#E3E8F0] rounded-xl px-6 py-5 flex items-center gap-3 text-sm text-[#182230]">
+      <div className="min-h-screen app-canvas flex items-center justify-center p-6">
+        <div className="surface-card px-7 py-6 flex items-center gap-3.5 text-sm font-medium text-[#182230]">
           <Loader2 className="w-5 h-5 animate-spin text-[#3867E8] shrink-0" aria-hidden="true" />
           <span>در حال بررسی نشست کاربری...</span>
         </div>
@@ -41,7 +42,7 @@ export default function MemberLayout() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F5F7FB] flex">
+    <div className="min-h-screen app-canvas flex">
       {/* Right-aligned Midnight Navy Sidebar (start side in RTL) */}
       <Sidebar profile={profile} onLogout={() => setLogoutModalOpen(true)} />
 
@@ -59,8 +60,10 @@ export default function MemberLayout() {
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
           onLogout={() => setLogoutModalOpen(true)}
         />
-        <main className="flex-1 w-full max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-6">
-          <Outlet />
+        <main className="flex-1 w-full max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-7">
+          <div key={location.pathname} className="animate-fade-up">
+            <Outlet />
+          </div>
         </main>
       </div>
 

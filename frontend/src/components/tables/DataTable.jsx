@@ -9,11 +9,11 @@ export function Pagination({ currentPage, totalPages, totalItems, pageSize, onPa
   const end = Math.min(totalItems, currentPage * pageSize);
 
   return (
-    <div className="px-5 py-3.5 border-t border-[#E3E8F0] bg-white flex flex-col sm:flex-row items-center justify-between gap-3">
+    <div className="px-5 py-3.5 border-t border-[#E3E8F0] bg-[#FAFBFD] flex flex-col sm:flex-row items-center justify-between gap-3">
       <p className="text-xs text-[#64748B]">
-        نمایش <span className="font-numeric font-medium text-[#182230]">{start}</span> تا{' '}
-        <span className="font-numeric font-medium text-[#182230]">{end}</span> از{' '}
-        <span className="font-numeric font-medium text-[#182230]">{totalItems}</span> مورد
+        نمایش <span className="font-numeric font-semibold text-[#152238]">{start}</span> تا{' '}
+        <span className="font-numeric font-semibold text-[#152238]">{end}</span> از{' '}
+        <span className="font-numeric font-semibold text-[#152238]">{totalItems}</span> مورد
       </p>
 
       <div className="flex items-center gap-1.5">
@@ -22,7 +22,7 @@ export function Pagination({ currentPage, totalPages, totalItems, pageSize, onPa
           disabled={currentPage <= 1}
           onClick={() => onPageChange(currentPage - 1)}
           aria-label="صفحه قبلی"
-          className="h-8 px-2.5 rounded-md border border-[#E3E8F0] text-xs font-medium text-[#182230] hover:bg-[#F5F7FB] disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center gap-1"
+          className="h-8 px-3 rounded-lg bg-white border border-[#E3E8F0] text-xs font-medium text-[#182230] hover:bg-[#F5F7FB] hover:border-[#CBD5E1] disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center gap-1 transition-colors"
         >
           <ChevronRight className="w-3.5 h-3.5" />
           <span>قبلی</span>
@@ -36,10 +36,10 @@ export function Pagination({ currentPage, totalPages, totalItems, pageSize, onPa
               key={page}
               type="button"
               onClick={() => onPageChange(page)}
-              className={`w-8 h-8 rounded-md text-xs font-numeric font-medium transition-colors ${
+              className={`w-8 h-8 rounded-lg text-xs font-numeric font-semibold transition-all ${
                 active
-                  ? 'bg-[#3867E8] text-white'
-                  : 'border border-[#E3E8F0] text-[#182230] hover:bg-[#F5F7FB]'
+                  ? 'bg-[#3867E8] text-white shadow-[0_4px_12px_-4px_rgba(56,103,232,0.65)]'
+                  : 'bg-white border border-[#E3E8F0] text-[#182230] hover:bg-[#F5F7FB] hover:border-[#CBD5E1]'
               }`}
             >
               {page}
@@ -52,7 +52,7 @@ export function Pagination({ currentPage, totalPages, totalItems, pageSize, onPa
           disabled={currentPage >= totalPages}
           onClick={() => onPageChange(currentPage + 1)}
           aria-label="صفحه بعدی"
-          className="h-8 px-2.5 rounded-md border border-[#E3E8F0] text-xs font-medium text-[#182230] hover:bg-[#F5F7FB] disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center gap-1"
+          className="h-8 px-3 rounded-lg bg-white border border-[#E3E8F0] text-xs font-medium text-[#182230] hover:bg-[#F5F7FB] hover:border-[#CBD5E1] disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center gap-1 transition-colors"
         >
           <span>بعدی</span>
           <ChevronLeft className="w-3.5 h-3.5" />
@@ -91,16 +91,16 @@ export default function DataTable({
   }
 
   return (
-    <div className="bg-white border border-[#E3E8F0] rounded-xl overflow-hidden">
+    <div className="surface-card overflow-hidden">
       <div className="overflow-x-auto">
         <table className="w-full text-start border-collapse">
           <thead>
-            <tr className="bg-[#F5F7FB] border-b border-[#E3E8F0]">
+            <tr className="bg-[#F6F8FC] border-b border-[#E3E8F0]">
               {columns.map((col) => (
                 <th
                   key={col.key}
                   scope="col"
-                  className={`px-4 py-3 text-xs font-semibold text-[#64748B] whitespace-nowrap ${
+                  className={`px-4 py-3.5 text-[11px] font-semibold text-[#5A6C86] tracking-wide whitespace-nowrap ${
                     col.align === 'end' ? 'text-end' : 'text-start'
                   }`}
                 >
@@ -129,13 +129,15 @@ export default function DataTable({
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-[#E3E8F0]">
+          <tbody className="divide-y divide-[#E3E8F0]/75">
             {data.map((row) => (
               <tr
                 key={typeof rowKey === 'function' ? rowKey(row) : row[rowKey]}
                 onClick={onRowClick ? () => onRowClick(row) : undefined}
-                className={`transition-colors ${
-                  onRowClick ? 'hover:bg-[#F5F7FB]/80 cursor-pointer' : 'hover:bg-[#F5F7FB]/50'
+                className={`transition-colors duration-150 ${
+                  onRowClick
+                    ? 'hover:bg-[#3867E8]/[0.04] cursor-pointer'
+                    : 'hover:bg-[#F8FAFC]'
                 }`}
               >
                 {columns.map((col) => (

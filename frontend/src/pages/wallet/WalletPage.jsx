@@ -163,28 +163,28 @@ export default function WalletPage() {
 
       {/* Available vs Reserved Breakdown */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white border border-[#E3E8F0] rounded-xl p-4">
-          <span className="text-xs text-[#64748B] block">موجودی کل</span>
-          <div className="mt-1.5">
+        <div className="surface-card surface-card-interactive p-4.5 border-t-[3px] border-t-[#152238]">
+          <span className="text-xs font-medium text-[#64748B] block">موجودی کل</span>
+          <div className="mt-2">
             <MoneyDisplay amount={wallet.balance} size="md" />
           </div>
         </div>
-        <div className="bg-white border border-[#E3E8F0] rounded-xl p-4">
-          <span className="text-xs text-[#64748B] block">مبلغ رزروشده (برداشت‌های در انتظار)</span>
-          <div className="mt-1.5">
+        <div className="surface-card surface-card-interactive p-4.5 border-t-[3px] border-t-[#E6A23C]">
+          <span className="text-xs font-medium text-[#64748B] block">مبلغ رزروشده (برداشت‌های در انتظار)</span>
+          <div className="mt-2">
             <MoneyDisplay amount={wallet.reservedBalance} size="md" tone="warning" />
           </div>
         </div>
-        <div className="bg-white border border-[#E3E8F0] rounded-xl p-4">
-          <span className="text-xs text-[#64748B] block">موجودی قابل استفاده / برداشت</span>
-          <div className="mt-1.5">
+        <div className="surface-card surface-card-interactive p-4.5 border-t-[3px] border-t-[#159B76]">
+          <span className="text-xs font-medium text-[#64748B] block">موجودی قابل استفاده / برداشت</span>
+          <div className="mt-2">
             <MoneyDisplay amount={wallet.availableBalance} size="md" tone="success" />
           </div>
         </div>
       </div>
 
       {/* Immutable Ledger Notice */}
-      <div className="bg-white border border-[#E3E8F0] rounded-xl p-4 flex items-start gap-2.5 text-xs text-[#64748B]">
+      <div className="bg-[#159B76]/[0.06] border border-[#159B76]/20 rounded-2xl p-4 flex items-start gap-2.5 text-xs text-[#334155]">
         <ShieldCheck className="w-4 h-4 text-[#159B76] shrink-0 mt-0.5" />
         <span>
           تراکنش‌های کیف پول اسناد مالی تغییرناپذیر هستند؛ امکان ویرایش یا حذف رکوردهای تاریخی وجود ندارد و تمام تغییرات صرفاً از طریق ثبت تراکنش جدید در سرور انجام می‌شود.
@@ -192,7 +192,7 @@ export default function WalletPage() {
       </div>
 
       {/* Filters */}
-      <div className="bg-white border border-[#E3E8F0] rounded-xl p-4 space-y-4">
+      <div className="surface-card p-4.5 space-y-4">
         <div className="flex flex-wrap items-center gap-2">
           {[
             { id: 'ALL', label: 'همه تراکنش‌ها' },
@@ -206,10 +206,10 @@ export default function WalletPage() {
                 setTypeFilter(btn.id);
                 setPage(1);
               }}
-              className={`h-9 px-3.5 rounded-lg text-xs font-medium transition-colors ${
+              className={`h-9 px-4 rounded-xl text-xs font-semibold transition-all ${
                 typeFilter === btn.id
-                  ? 'bg-[#3867E8] text-white'
-                  : 'bg-[#F5F7FB] text-[#64748B] hover:text-[#182230]'
+                  ? 'bg-[#3867E8] text-white shadow-[0_6px_14px_-6px_rgba(56,103,232,0.7)]'
+                  : 'bg-[#F5F7FB] text-[#64748B] hover:text-[#152238] hover:bg-[#E9EEF7]'
               }`}
             >
               {btn.label}

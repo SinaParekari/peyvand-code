@@ -147,7 +147,7 @@ export default function RankPage() {
             type="button"
             onClick={loadRankData}
             disabled={loading}
-            className="h-9 px-3.5 rounded-lg bg-white border border-[#E3E8F0] hover:bg-[#F5F7FB] text-xs font-medium text-[#182230] inline-flex items-center gap-1.5 disabled:opacity-60"
+            className="h-9.5 px-4 rounded-xl bg-white border border-[#E3E8F0] hover:bg-[#F5F7FB] hover:border-[#CBD5E1] text-xs font-semibold text-[#152238] inline-flex items-center gap-1.5 shadow-2xs transition-all disabled:opacity-60"
           >
             <RefreshCw className={`w-3.5 h-3.5 text-[#3867E8] ${loading ? 'animate-spin' : ''}`} />
             <span>بروزرسانی</span>
@@ -224,10 +224,10 @@ export default function RankPage() {
       </div>
 
       {/* Progress Toward Next Rank */}
-      <section className="bg-white border border-[#E3E8F0] rounded-xl p-6 space-y-5">
+      <section className="surface-card p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-[#E3E8F0]">
           <div>
-            <h2 className="text-base font-semibold text-[#182230]">
+            <h2 className="text-base font-bold text-[#152238]">
               {volume.nextRank ? (
                 <>
                   پیشرفت به سوی رتبه بعدی:{' '}
@@ -242,7 +242,7 @@ export default function RankPage() {
             </p>
           </div>
           {volume.period && (
-            <span className="text-xs text-[#64748B] font-numeric" dir="ltr">
+            <span className="inline-flex items-center px-3 py-1 rounded-full bg-[#3867E8]/10 text-[#254EC0] text-xs font-semibold font-numeric" dir="ltr">
               دوره {volume.period}
             </span>
           )}
@@ -255,12 +255,16 @@ export default function RankPage() {
               const remaining = Math.max(0, req.target - req.current);
 
               return (
-                <div key={req.id} className="p-4 rounded-xl bg-[#F5F7FB] border border-[#E3E8F0] space-y-3">
+                <div key={req.id} className="p-4.5 rounded-2xl bg-gradient-to-b from-[#F8FAFD] to-[#F2F5FA] border border-[#E3E8F0] hover:border-[#CBD5E1] transition-colors space-y-3">
                   <div className="flex items-start justify-between gap-2">
-                    <span className="text-xs font-semibold text-[#182230] leading-snug">
+                    <span className="text-xs font-bold text-[#152238] leading-snug">
                       {req.label}
                     </span>
-                    <span className="text-xs font-bold font-numeric text-[#3867E8] shrink-0">
+                    <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold font-numeric shrink-0 ${
+                      percent >= 100
+                        ? 'bg-[#159B76]/12 text-[#0E7458]'
+                        : 'bg-[#3867E8]/12 text-[#254EC0]'
+                    }`}>
                       {percent}٪
                     </span>
                   </div>
@@ -271,12 +275,14 @@ export default function RankPage() {
                     aria-valuemin={0}
                     aria-valuemax={100}
                     aria-label={req.label}
-                    className="w-full h-2.5 rounded-full bg-[#E3E8F0] overflow-hidden"
+                    className="w-full h-3 rounded-full bg-[#E3E8F0] overflow-hidden shadow-inner"
                   >
                     <div
                       style={{ width: `${percent}%` }}
-                      className={`h-full rounded-full transition-all ${
-                        percent >= 100 ? 'bg-[#159B76]' : 'bg-[#3867E8]'
+                      className={`h-full rounded-full transition-all duration-500 ${
+                        percent >= 100
+                          ? 'bg-gradient-to-l from-[#159B76] to-[#2FD1A6]'
+                          : 'bg-gradient-to-l from-[#3867E8] to-[#19A995]'
                       }`}
                     />
                   </div>
@@ -317,7 +323,7 @@ export default function RankPage() {
           </div>
         </div>
 
-        <div className="bg-white border border-[#E3E8F0] rounded-xl p-4 flex items-start gap-2.5 text-xs text-[#64748B] leading-relaxed">
+        <div className="bg-[#3867E8]/[0.05] border border-[#3867E8]/15 rounded-2xl p-4 flex items-start gap-3 text-xs text-[#475569] leading-relaxed">
           <Info className="w-4 h-4 text-[#3867E8] shrink-0 mt-0.5" />
           <span>
             سوابق زیر به صورت <strong>اسنپ‌شات‌های تاریخی ذخیره‌شده</strong> در پایان هر چرخه ماهانه نگهداری می‌شوند و در صورت تغییر تنظیمات رتبه‌بندی در آینده، مجدداً بازمحاسبه نمی‌گردند.

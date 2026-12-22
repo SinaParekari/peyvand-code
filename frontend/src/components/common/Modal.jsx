@@ -15,7 +15,7 @@ export function Modal({ open, onClose, title, subtitle, children, footer, maxWid
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#152238]/55"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0E182A]/55 backdrop-blur-[3px]"
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -23,17 +23,17 @@ export function Modal({ open, onClose, title, subtitle, children, footer, maxWid
         if (e.target === e.currentTarget) onClose?.();
       }}
     >
-      <div className={`bg-white border border-[#E3E8F0] rounded-xl shadow-lg w-full ${maxWidth} max-h-[90vh] flex flex-col overflow-hidden`}>
-        <div className="px-6 py-4 border-b border-[#E3E8F0] flex items-start justify-between gap-4 shrink-0">
+      <div className={`animate-scale-in bg-white border border-[#E3E8F0] rounded-2xl shadow-[0_24px_60px_-14px_rgba(14,24,42,0.3)] w-full ${maxWidth} max-h-[90vh] flex flex-col overflow-hidden`}>
+        <div className="px-6 py-4 border-b border-[#E3E8F0] bg-[#FAFBFD] flex items-start justify-between gap-4 shrink-0">
           <div>
-            <h2 className="text-base font-semibold text-[#182230]">{title}</h2>
+            <h2 className="text-base font-bold text-[#152238]">{title}</h2>
             {subtitle && <p className="text-xs text-[#64748B] mt-0.5">{subtitle}</p>}
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="بستن پنجره"
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#182230] hover:bg-[#F5F7FB] transition-colors shrink-0"
+            className="w-8 h-8 rounded-xl flex items-center justify-center text-[#64748B] hover:text-[#182230] hover:bg-[#E3E8F0]/60 transition-colors shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -42,7 +42,7 @@ export function Modal({ open, onClose, title, subtitle, children, footer, maxWid
         <div className="p-6 overflow-y-auto flex-1">{children}</div>
 
         {footer && (
-          <div className="px-6 py-4 border-t border-[#E3E8F0] bg-[#F5F7FB]/60 flex items-center justify-end gap-3 shrink-0">
+          <div className="px-6 py-4 border-t border-[#E3E8F0] bg-[#FAFBFD] flex items-center justify-end gap-3 shrink-0">
             {footer}
           </div>
         )}
@@ -118,15 +118,23 @@ export function Tabs({ tabs = [], activeTab, onChange }) {
             role="tab"
             aria-selected={isActive}
             onClick={() => onChange(tab.id)}
-            className={`relative px-4 py-3 text-sm font-medium whitespace-nowrap shrink-0 transition-colors border-b-2 -mb-px ${
+            className={`relative px-4 py-3 text-sm font-medium whitespace-nowrap shrink-0 transition-all border-b-2 -mb-px flex items-center gap-2 ${
               isActive
                 ? 'border-[#3867E8] text-[#3867E8]'
-                : 'border-transparent text-[#64748B] hover:text-[#182230]'
+                : 'border-transparent text-[#64748B] hover:text-[#152238] hover:border-[#CBD5E1]'
             }`}
           >
-            {tab.label}
+            <span>{tab.label}</span>
             {tab.count !== undefined && (
-              <span className="ms-1.5 text-xs font-numeric text-[#64748B]">({tab.count})</span>
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[11px] font-numeric font-semibold transition-colors ${
+                  isActive
+                    ? 'bg-[#3867E8]/12 text-[#3867E8]'
+                    : 'bg-[#F1F5F9] text-[#64748B]'
+                }`}
+              >
+                {tab.count}
+              </span>
             )}
           </button>
         );

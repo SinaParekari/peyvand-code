@@ -3,11 +3,11 @@ import { Inbox, AlertCircle, Check, Clock, X } from 'lucide-react';
 
 export function EmptyState({ icon: Icon = Inbox, title, description, action }) {
   return (
-    <div className="bg-white border border-[#E3E8F0] rounded-xl py-12 px-6 text-center flex flex-col items-center justify-center">
-      <div className="w-12 h-12 rounded-xl bg-[#F5F7FB] border border-[#E3E8F0] flex items-center justify-center text-[#64748B]">
+    <div className="bg-white border border-dashed border-[#CBD5E1] rounded-2xl py-12 px-6 text-center flex flex-col items-center justify-center shadow-[0_1px_2px_rgba(21,34,56,0.02)]">
+      <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#3867E8]/10 to-[#19A995]/10 ring-1 ring-[#3867E8]/15 flex items-center justify-center text-[#3867E8]">
         <Icon className="w-6 h-6" />
       </div>
-      <h3 className="mt-4 text-base font-semibold text-[#182230]">{title}</h3>
+      <h3 className="mt-4 text-base font-bold text-[#152238]">{title}</h3>
       {description && (
         <p className="mt-1.5 text-sm text-[#64748B] max-w-md leading-relaxed">{description}</p>
       )}
@@ -18,18 +18,18 @@ export function EmptyState({ icon: Icon = Inbox, title, description, action }) {
 
 export function LoadingState({ rows = 5 }) {
   return (
-    <div className="bg-white border border-[#E3E8F0] rounded-xl overflow-hidden" aria-busy="true">
-      <div className="px-5 py-3.5 border-b border-[#E3E8F0] bg-[#F5F7FB]/60 flex items-center gap-4">
-        <div className="h-3.5 w-24 bg-[#E3E8F0] rounded animate-pulse" />
-        <div className="h-3.5 w-32 bg-[#E3E8F0] rounded animate-pulse" />
-        <div className="h-3.5 w-20 bg-[#E3E8F0] rounded animate-pulse" />
+    <div className="surface-card overflow-hidden" aria-busy="true">
+      <div className="px-5 py-3.5 border-b border-[#E3E8F0] bg-[#FAFBFD] flex items-center gap-4">
+        <div className="h-3.5 w-24 rounded-full skeleton-shimmer" />
+        <div className="h-3.5 w-32 rounded-full skeleton-shimmer" />
+        <div className="h-3.5 w-20 rounded-full skeleton-shimmer" />
       </div>
-      <div className="divide-y divide-[#E3E8F0]">
+      <div className="divide-y divide-[#E3E8F0]/70">
         {Array.from({ length: rows }).map((_, i) => (
           <div key={i} className="px-5 py-4 flex items-center justify-between gap-4">
-            <div className="h-4 w-1/4 bg-[#F5F7FB] rounded animate-pulse" />
-            <div className="h-4 w-1/3 bg-[#F5F7FB] rounded animate-pulse" />
-            <div className="h-4 w-20 bg-[#F5F7FB] rounded animate-pulse" />
+            <div className="h-4 w-1/4 rounded-lg skeleton-shimmer" />
+            <div className="h-4 w-1/3 rounded-lg skeleton-shimmer" />
+            <div className="h-4 w-20 rounded-lg skeleton-shimmer" />
           </div>
         ))}
       </div>
@@ -39,17 +39,17 @@ export function LoadingState({ rows = 5 }) {
 
 export function ErrorState({ title = 'خطا در بارگذاری اطلاعات', description, onRetry }) {
   return (
-    <div className="bg-white border border-[#D9534F]/30 rounded-xl py-10 px-6 text-center flex flex-col items-center">
-      <div className="w-11 h-11 rounded-xl bg-[#D9534F]/10 text-[#D9534F] flex items-center justify-center">
+    <div className="bg-white border border-[#D9534F]/25 rounded-2xl py-10 px-6 text-center flex flex-col items-center shadow-[0_6px_18px_-8px_rgba(217,83,79,0.16)]">
+      <div className="w-12 h-12 rounded-2xl bg-[#D9534F]/10 ring-1 ring-[#D9534F]/20 text-[#D9534F] flex items-center justify-center">
         <AlertCircle className="w-6 h-6" />
       </div>
-      <h3 className="mt-3 text-base font-semibold text-[#182230]">{title}</h3>
-      {description && <p className="mt-1 text-sm text-[#64748B] max-w-md">{description}</p>}
+      <h3 className="mt-3.5 text-base font-bold text-[#152238]">{title}</h3>
+      {description && <p className="mt-1.5 text-sm text-[#64748B] max-w-md leading-relaxed">{description}</p>}
       {onRetry && (
         <button
           type="button"
           onClick={onRetry}
-          className="mt-4 h-9 px-4 rounded-lg bg-[#3867E8] hover:bg-[#2c55cc] text-white text-sm font-medium transition-colors"
+          className="mt-5 h-9.5 px-5 rounded-xl bg-[#3867E8] hover:bg-[#2c55cc] text-white text-sm font-semibold shadow-[0_6px_16px_-6px_rgba(56,103,232,0.55)] transition-all"
         >
           تلاش مجدد
         </button>

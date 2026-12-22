@@ -53,44 +53,49 @@ export default function ReferralPage() {
 
       {/* Referral Code & Link Cards */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-white border border-[#E3E8F0] rounded-xl p-6 flex flex-col justify-between">
-          <div>
-            <span className="text-xs font-semibold text-[#64748B]">کد معرف اختصاصی شما</span>
-            <p className="text-xs text-[#64748B] mt-1 leading-relaxed">
+        <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#172640] via-[#152238] to-[#0E182A] text-white p-6 flex flex-col justify-between shadow-[0_14px_34px_-12px_rgba(21,34,56,0.36)]">
+          <div aria-hidden="true" className="pointer-events-none absolute -top-16 -end-16 w-48 h-48 rounded-full bg-[#3867E8]/25 blur-3xl" />
+          <div className="relative z-10">
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-white/10 border border-white/15 text-[11px] font-semibold text-[#5CEAD5]">
+              کد معرف اختصاصی شما
+            </span>
+            <p className="text-xs text-[#B7C6DC] mt-2.5 leading-relaxed">
               اعضای جدید می‌توانند این کد را هنگام ثبت‌نام در سامانه به عنوان حامی مستقیم (Sponsor) وارد کنند.
             </p>
-            <div className="mt-4 p-4 rounded-xl bg-[#F5F7FB] border border-[#E3E8F0] flex items-center justify-between gap-3">
+            <div className="mt-4 p-4 rounded-2xl bg-white/[0.08] border border-white/15 backdrop-blur-xs flex items-center justify-between gap-3">
               <code
                 dir="ltr"
-                className="text-lg sm:text-xl font-bold font-numeric tracking-wider text-[#152238]"
+                className="text-lg sm:text-xl font-bold font-numeric tracking-widest text-white"
               >
                 {profile.referralCode}
               </code>
               <button
                 type="button"
                 onClick={() => copyText(profile.referralCode, 'کد معرف')}
-                className="h-9 px-3.5 rounded-lg bg-[#3867E8] hover:bg-[#2c55cc] text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors shrink-0"
+                className="h-9.5 px-4 rounded-xl bg-[#3867E8] hover:bg-[#4775f5] text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-[0_6px_16px_-6px_rgba(56,103,232,0.8)] transition-all shrink-0"
               >
                 <Copy className="w-3.5 h-3.5" />
                 <span>کپی کد</span>
               </button>
             </div>
           </div>
-          <p className="mt-4 text-xs text-[#64748B]">
-            کد عضویت سازمانی شما: <span className="font-numeric font-medium text-[#182230]" dir="ltr">{profile.memberCode}</span>
+          <p className="relative z-10 mt-4 text-xs text-[#9FB1CC]">
+            کد عضویت سازمانی شما: <span className="font-numeric font-semibold text-white" dir="ltr">{profile.memberCode}</span>
           </p>
         </div>
 
-        <div className="bg-white border border-[#E3E8F0] rounded-xl p-6 flex flex-col justify-between">
+        <div className="surface-card p-6 flex flex-col justify-between">
           <div>
-            <span className="text-xs font-semibold text-[#64748B]">لینک معرفی اختصاصی</span>
-            <p className="text-xs text-[#64748B] mt-1 leading-relaxed">
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#19A995]/12 text-[#0F7668] text-[11px] font-semibold">
+              لینک معرفی اختصاصی
+            </span>
+            <p className="text-xs text-[#64748B] mt-2.5 leading-relaxed">
               این لینک شناسه معرفی شما را برای فرآیند عضویت اعضای جدید نگهداری می‌کند.
             </p>
-            <div className="mt-4 p-3.5 rounded-xl bg-[#F5F7FB] border border-[#E3E8F0] flex items-center justify-between gap-2">
+            <div className="mt-4 p-3.5 rounded-2xl bg-[#F5F7FB] border border-[#E3E8F0] flex items-center justify-between gap-2">
               <code
                 dir="ltr"
-                className="text-xs sm:text-sm font-numeric text-[#182230] truncate"
+                className="text-xs sm:text-sm font-numeric text-[#152238] truncate"
               >
                 {profile.referralLink}
               </code>
@@ -101,7 +106,7 @@ export default function ReferralPage() {
             <button
               type="button"
               onClick={() => copyText(profile.referralLink, 'لینک معرف')}
-              className="h-10 px-4 rounded-lg bg-[#3867E8] hover:bg-[#2c55cc] text-white text-sm font-medium inline-flex items-center gap-2 transition-colors"
+              className="h-10 px-4.5 rounded-xl bg-gradient-to-l from-[#3867E8] to-[#2c55cc] hover:from-[#2f5cd9] hover:to-[#244ab8] text-white text-sm font-semibold inline-flex items-center gap-2 shadow-[0_6px_16px_-6px_rgba(56,103,232,0.6)] transition-all"
             >
               <Copy className="w-4 h-4" />
               <span>کپی لینک معرف</span>
@@ -109,7 +114,7 @@ export default function ReferralPage() {
             <button
               type="button"
               onClick={handleShare}
-              className="h-10 px-4 rounded-lg bg-white border border-[#E3E8F0] hover:bg-[#F5F7FB] text-[#152238] text-sm font-medium inline-flex items-center gap-2 transition-colors"
+              className="h-10 px-4.5 rounded-xl bg-white border border-[#E3E8F0] hover:bg-[#F5F7FB] hover:border-[#CBD5E1] text-[#152238] text-sm font-semibold inline-flex items-center gap-2 transition-all"
             >
               <Share2 className="w-4 h-4 text-[#19A995]" />
               <span>اشتراک‌گذاری لینک</span>
@@ -119,7 +124,7 @@ export default function ReferralPage() {
       </div>
 
       {/* How Referral Attribution Works */}
-      <div className="bg-white border border-[#E3E8F0] rounded-xl p-6 space-y-4">
+      <div className="surface-card p-6 space-y-4">
         <div className="flex items-center gap-2">
           <Users className="w-5 h-5 text-[#19A995]" />
           <h2 className="text-base font-semibold text-[#182230]">نحوه عملکرد انتساب معرف در پیوند</h2>
@@ -159,7 +164,7 @@ export default function ReferralPage() {
       </div>
 
       {/* Explicit MVP Limitation Notice */}
-      <div className="bg-white border border-[#E6A23C]/40 rounded-xl p-5 flex items-start gap-3">
+      <div className="bg-[#E6A23C]/[0.06] border border-[#E6A23C]/35 rounded-2xl p-5 flex items-start gap-3">
         <ShieldAlert className="w-5 h-5 text-[#E6A23C] shrink-0 mt-0.5" />
         <div className="space-y-1">
           <h3 className="text-sm font-semibold text-[#182230]">محدودیت نسخه فعلی (MVP) لینک معرفی</h3>

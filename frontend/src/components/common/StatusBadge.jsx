@@ -39,6 +39,36 @@ const STATUS_MAP = {
   FINALIZED: { label: 'نهایی‌شده', cls: 'bg-[#159B76]/12 text-[#0E7458] border-[#159B76]/25' },
 };
 
+const DOT_COLOR_MAP = {
+  PENDING: 'bg-[#E6A23C]',
+  PAID: 'bg-[#3867E8]',
+  PROCESSING: 'bg-[#3867E8]',
+  SHIPPED: 'bg-[#19A995]',
+  DELIVERED: 'bg-[#159B76]',
+  CANCELLED: 'bg-[#64748B]',
+  FAILED: 'bg-[#D9534F]',
+  AWAITING_PAYMENT: 'bg-[#E6A23C]',
+  PENDING_WALLET_DEBIT: 'bg-[#E6A23C]',
+  CREDITED_TO_WALLET: 'bg-[#159B76]',
+  SETTLED_EXTERNALLY: 'bg-[#64748B]',
+  PENDING_DELIVERY: 'bg-[#E6A23C]',
+  NOT_APPLICABLE: 'bg-[#94A3B8]',
+  SUCCESS: 'bg-[#159B76]',
+  COMPLETED: 'bg-[#159B76]',
+  VERIFIED: 'bg-[#159B76]',
+  PENDING_VERIFICATION: 'bg-[#E6A23C]',
+  APPROVED: 'bg-[#3867E8]',
+  REJECTED: 'bg-[#D9534F]',
+  ACTIVE: 'bg-[#159B76]',
+  INACTIVE: 'bg-[#64748B]',
+  SUSPENDED: 'bg-[#D9534F]',
+  CREDIT: 'bg-[#159B76]',
+  DEBIT: 'bg-[#D9534F]',
+  CREDITED: 'bg-[#159B76]',
+  PENDING_SETTLEMENT: 'bg-[#E6A23C]',
+  FINALIZED: 'bg-[#159B76]',
+};
+
 export function getStatusLabel(status) {
   return STATUS_MAP[status]?.label || status;
 }
@@ -48,12 +78,14 @@ export default function StatusBadge({ status, customLabel, className = '' }) {
     label: customLabel || status || 'نامشخص',
     cls: 'bg-[#F5F7FB] text-[#64748B] border-[#E3E8F0]',
   };
+  const dotCls = DOT_COLOR_MAP[status] || 'bg-[#94A3B8]';
 
   return (
     <span
-      className={`inline-flex items-center px-2.5 py-0.5 text-xs font-medium rounded-md border whitespace-nowrap shrink-0 ${config.cls} ${className}`}
+      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-semibold rounded-full border whitespace-nowrap shrink-0 ${config.cls} ${className}`}
     >
-      {customLabel || config.label}
+      <span aria-hidden="true" className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotCls}`} />
+      <span>{customLabel || config.label}</span>
     </span>
   );
 }

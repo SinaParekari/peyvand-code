@@ -176,7 +176,7 @@ export default function CommissionsPage() {
             handleOpenDetail(row);
           }}
           aria-label={`مشاهده جزئیات پورسانت ${row.id}`}
-          className="h-8 px-2.5 rounded-md border border-[#E3E8F0] bg-white hover:bg-[#F5F7FB] text-xs font-medium text-[#182230] inline-flex items-center gap-1"
+          className="h-8 px-3 rounded-lg border border-[#E3E8F0] bg-white hover:bg-[#3867E8]/[0.06] hover:border-[#3867E8]/35 text-xs font-semibold text-[#152238] inline-flex items-center gap-1 transition-all"
         >
           <Eye className="w-3.5 h-3.5 text-[#3867E8]" />
           <span>مشاهده</span>
@@ -193,7 +193,7 @@ export default function CommissionsPage() {
       />
 
       {/* Explicit Distinction Notice */}
-      <div className="bg-white border border-[#3867E8]/25 rounded-xl p-4 flex items-start gap-3 text-xs text-[#182230] leading-relaxed">
+      <div className="bg-[#3867E8]/[0.05] border border-[#3867E8]/20 rounded-2xl p-4 flex items-start gap-3 text-xs text-[#1E293B] leading-relaxed">
         <Info className="w-4 h-4 text-[#3867E8] shrink-0 mt-0.5" />
         <span>
           <strong>تمایز محاسبه پورسانت و تراکنش کیف پول:</strong> رکوردهای این صفحه نتیجه محاسبات پورسانت در هر چرخه ماهانه هستند و با تراکنش‌های واقعی کیف پول تفاوت دارند. واریز وجه به کیف پول پس از تأیید و تسویه به عنوان یک تراکنش مستقل در بخش «کیف پول من» ثبت می‌شود.
@@ -261,7 +261,7 @@ export default function CommissionsPage() {
       </div>
 
       {/* Filters */}
-      <div className="bg-white border border-[#E3E8F0] rounded-xl p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
+      <div className="surface-card p-4.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
         <FormSelect
           id="commission-cycle"
           label="چرخه ماهانه"

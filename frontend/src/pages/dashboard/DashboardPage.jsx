@@ -16,7 +16,6 @@ import {
   ArrowUpLeft,
   ChevronLeft,
 } from 'lucide-react';
-import PageHeader from '../../components/layout/PageHeader.jsx';
 import StatCard from '../../components/common/StatCard.jsx';
 import StatusBadge from '../../components/common/StatusBadge.jsx';
 import { MoneyDisplay } from '../../components/common/MoneyDisplay.jsx';
@@ -55,19 +54,19 @@ function CompactPerformanceChart({ series }) {
   const scaleMax = topScaleMillions * 1000000;
 
   return (
-    <div className="bg-white border border-[#E3E8F0] rounded-xl p-5 flex-1 flex flex-col justify-between">
+    <div className="surface-card p-5 flex-1 flex flex-col justify-between">
       <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
         <div>
-          <h2 className="text-sm font-semibold text-[#182230]">روند پورسانت و سود خرده‌فروشی ۶ دوره اخیر</h2>
+          <h2 className="text-sm font-bold text-[#152238]">روند پورسانت و سود خرده‌فروشی ۶ دوره اخیر</h2>
           <p className="text-xs text-[#64748B] mt-0.5">بر حسب میلیون تومان در کنار حجم فروش شخصی (PBV)</p>
         </div>
-        <div className="flex items-center gap-4 text-xs text-[#64748B]">
+        <div className="flex items-center gap-3 text-[11px] font-medium text-[#475569] bg-[#F5F7FB] border border-[#E3E8F0] rounded-full px-3 py-1">
           <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-sm bg-[#3867E8]" />
+            <span className="w-2.5 h-2.5 rounded-full bg-gradient-to-b from-[#5580F5] to-[#2C55CC]" />
             پورسانت دوره
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-sm bg-[#19A995]" />
+            <span className="w-2.5 h-2.5 rounded-full bg-gradient-to-b from-[#2DD4BF] to-[#128978]" />
             سود خرده‌فروشی
           </span>
         </div>
@@ -89,26 +88,26 @@ function CompactPerformanceChart({ series }) {
           ))}
         </div>
 
-        <div className={`grid gap-2 sm:gap-3 items-end h-44 pt-5 ps-9 border-b border-[#E3E8F0] relative z-10`} style={{ gridTemplateColumns: `repeat(${series.length}, minmax(0, 1fr))` }}>
+        <div className="grid gap-2 sm:gap-3 items-end h-48 pt-6 ps-9 border-b border-[#E3E8F0] relative z-10" style={{ gridTemplateColumns: `repeat(${series.length}, minmax(0, 1fr))` }}>
           {series.map((item) => {
-            const commH = Math.max(12, Math.round((item.commission / scaleMax) * 100));
+            const commH = Math.max(10, Math.round((item.commission / scaleMax) * 100));
             const retailH = Math.max(8, Math.round((item.retailProfit / scaleMax) * 100));
             const commM = (item.commission / 1000000).toFixed(1);
             return (
-              <div key={item.cycle} className="flex flex-col items-center h-full justify-end gap-1">
-                <span className="text-[10px] font-numeric font-medium text-[#64748B]" dir="ltr">
+              <div key={item.cycle} className="group flex flex-col items-center h-full justify-end gap-1.5 px-1 rounded-t-xl hover:bg-[#3867E8]/[0.03] transition-colors">
+                <span className="text-[10px] font-numeric font-semibold text-[#475569] group-hover:text-[#3867E8] transition-colors" dir="ltr">
                   {commM}M
                 </span>
-                <div className="w-full flex items-end justify-center gap-1 h-full">
+                <div className="w-full flex items-end justify-center gap-1.5 h-full">
                   <div
                     title={`پورسانت ${item.cycle}: ${formatNumber(item.commission)} تومان`}
                     style={{ height: `${commH}%` }}
-                    className="w-3 sm:w-4 rounded-t bg-[#3867E8] transition-all"
+                    className="w-3.5 sm:w-4.5 rounded-t-lg bg-gradient-to-b from-[#5B87FF] via-[#3867E8] to-[#264EC0] shadow-[0_-2px_10px_rgba(56,103,232,0.22)] group-hover:brightness-105 transition-all duration-300"
                   />
                   <div
                     title={`سود خرده‌فروشی ${item.cycle}: ${formatNumber(item.retailProfit)} تومان`}
                     style={{ height: `${retailH}%` }}
-                    className="w-3 sm:w-4 rounded-t bg-[#19A995] transition-all"
+                    className="w-3.5 sm:w-4.5 rounded-t-lg bg-gradient-to-b from-[#34D3BF] via-[#19A995] to-[#128978] shadow-[0_-2px_10px_rgba(25,169,149,0.2)] group-hover:brightness-105 transition-all duration-300"
                   />
                 </div>
               </div>
@@ -120,7 +119,7 @@ function CompactPerformanceChart({ series }) {
       <div className="grid gap-2 sm:gap-3 ps-9 mt-2.5" style={{ gridTemplateColumns: `repeat(${series.length}, minmax(0, 1fr))` }}>
         {series.map((item) => (
           <div key={item.cycle} className="text-center">
-            <p className="text-xs font-medium text-[#182230]">{item.cycle}</p>
+            <p className="text-xs font-semibold text-[#152238]">{item.cycle}</p>
             <p className="text-[11px] text-[#64748B] font-numeric mt-0.5">{item.pbv} BV</p>
           </div>
         ))}
@@ -235,32 +234,70 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title={`سلام، ${profile.fullName}`}
-        subtitle={
-          volumeSummary.period
-            ? `خلاصه عملکرد مالی، وضعیت شبکه و سفارش‌های دوره ${volumeSummary.period}`
-            : 'خلاصه عملکرد مالی، وضعیت شبکه و سفارش‌های شما'
-        }
-        actions={
-          <Link
-            to="/orders/create"
-            className="h-10 px-4 rounded-lg bg-[#3867E8] hover:bg-[#2c55cc] text-white text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap"
-          >
-            <Plus className="w-4 h-4" />
-            <span>ثبت سفارش جدید</span>
-          </Link>
-        }
-      />
+      {/* Hero Welcome Banner */}
+      <section className="relative overflow-hidden rounded-2xl bg-gradient-to-l from-[#152238] via-[#1B3156] to-[#122645] text-white p-6 sm:p-7 shadow-[0_14px_34px_-12px_rgba(21,34,56,0.38)]">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-20 -start-12 w-64 h-64 rounded-full bg-[#3867E8]/28 blur-3xl"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-24 end-10 w-64 h-64 rounded-full bg-[#19A995]/22 blur-3xl"
+        />
+        <div className="relative z-10 flex flex-col md:flex-row md:items-center md:justify-between gap-5">
+          <div className="space-y-2 min-w-0">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-white/15 backdrop-blur-xs text-[11px] font-medium text-[#D6E2F5]">
+              <span className="w-2 h-2 rounded-full bg-[#19A995]" />
+              <span>
+                {volumeSummary.period
+                  ? `دوره فعال: ${volumeSummary.period}`
+                  : 'پنل هوشمند مدیریت عضو'}
+              </span>
+              {volumeSummary.currentRank?.name && (
+                <>
+                  <span className="text-white/40">•</span>
+                  <span className="text-[#5CEAD5] font-semibold">
+                    رتبه {volumeSummary.currentRank.name}
+                  </span>
+                </>
+              )}
+            </div>
+            <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-white">
+              سلام، {profile.fullName}
+            </h1>
+            <p className="text-sm text-[#C1D0E6] max-w-2xl leading-relaxed">
+              {volumeSummary.period
+                ? `خلاصه عملکرد مالی، وضعیت شبکه و سفارش‌های دوره ${volumeSummary.period}`
+                : 'خلاصه عملکرد مالی، وضعیت شبکه و سفارش‌های شما'}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <Link
+              to="/orders/create"
+              className="h-10.5 px-5 rounded-xl bg-gradient-to-l from-[#3867E8] to-[#2c55cc] hover:from-[#4775f5] hover:to-[#325ed9] text-white text-sm font-semibold inline-flex items-center gap-2 shadow-[0_8px_22px_-6px_rgba(56,103,232,0.75)] hover:-translate-y-0.5 transition-all whitespace-nowrap"
+            >
+              <Plus className="w-4 h-4" />
+              <span>ثبت سفارش جدید</span>
+            </Link>
+            <Link
+              to="/wallet"
+              className="h-10.5 px-4 rounded-xl bg-white/10 hover:bg-white/16 border border-white/15 text-white text-sm font-medium inline-flex items-center gap-2 backdrop-blur-xs transition-all whitespace-nowrap"
+            >
+              <Wallet className="w-4 h-4 text-[#5CEAD5]" />
+              <span>کیف پول</span>
+            </Link>
+          </div>
+        </div>
+      </section>
 
       {/* Quick Actions Strip */}
-      <section aria-label="دسترسی سریع" className="bg-white border border-[#E3E8F0] rounded-xl p-4">
+      <section aria-label="دسترسی سریع" className="surface-card p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <span className="text-xs font-semibold text-[#64748B]">اقدامات سریع عملیات عضو</span>
+          <span className="text-xs font-bold text-[#475569]">اقدامات سریع عملیات عضو</span>
           <div className="flex flex-wrap items-center gap-2">
             <Link
               to="/orders/create"
-              className="h-9 px-3.5 rounded-lg bg-[#3867E8]/10 text-[#254EC0] hover:bg-[#3867E8]/15 text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+              className="h-9.5 px-3.5 rounded-xl bg-[#3867E8]/10 text-[#254EC0] border border-[#3867E8]/15 hover:bg-[#3867E8]/16 text-xs font-semibold inline-flex items-center gap-1.5 transition-all whitespace-nowrap"
             >
               <ShoppingBag className="w-3.5 h-3.5" />
               <span>ایجاد سفارش جدید</span>
@@ -268,28 +305,28 @@ export default function DashboardPage() {
             <button
               type="button"
               onClick={() => setCustomerModalOpen(true)}
-              className="h-9 px-3.5 rounded-lg bg-[#F5F7FB] border border-[#E3E8F0] text-[#182230] hover:border-[#3867E8]/40 text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+              className="h-9.5 px-3.5 rounded-xl bg-[#F5F7FB] border border-[#E3E8F0] text-[#152238] hover:border-[#3867E8]/40 hover:bg-white text-xs font-semibold inline-flex items-center gap-1.5 transition-all whitespace-nowrap"
             >
               <UserPlus className="w-3.5 h-3.5 text-[#3867E8]" />
               <span>افزودن مشتری</span>
             </button>
             <Link
               to="/wallet/top-up"
-              className="h-9 px-3.5 rounded-lg bg-[#F5F7FB] border border-[#E3E8F0] text-[#182230] hover:border-[#3867E8]/40 text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+              className="h-9.5 px-3.5 rounded-xl bg-[#F5F7FB] border border-[#E3E8F0] text-[#152238] hover:border-[#159B76]/40 hover:bg-white text-xs font-semibold inline-flex items-center gap-1.5 transition-all whitespace-nowrap"
             >
               <ArrowDownLeft className="w-3.5 h-3.5 text-[#159B76]" />
               <span>شارژ کیف پول</span>
             </Link>
             <Link
               to="/payouts"
-              className="h-9 px-3.5 rounded-lg bg-[#F5F7FB] border border-[#E3E8F0] text-[#182230] hover:border-[#3867E8]/40 text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+              className="h-9.5 px-3.5 rounded-xl bg-[#F5F7FB] border border-[#E3E8F0] text-[#152238] hover:border-[#E6A23C]/50 hover:bg-white text-xs font-semibold inline-flex items-center gap-1.5 transition-all whitespace-nowrap"
             >
-              <ArrowUpLeft className="w-3.5 h-3.5 text-[#E6A23C]" />
+              <ArrowUpLeft className="w-3.5 h-3.5 text-[#D18B22]" />
               <span>درخواست برداشت</span>
             </Link>
             <Link
               to="/network"
-              className="h-9 px-3.5 rounded-lg bg-[#19A995]/10 text-[#0F7668] hover:bg-[#19A995]/18 text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+              className="h-9.5 px-3.5 rounded-xl bg-[#19A995]/12 text-[#0F7668] border border-[#19A995]/20 hover:bg-[#19A995]/20 text-xs font-semibold inline-flex items-center gap-1.5 transition-all whitespace-nowrap"
             >
               <Network className="w-3.5 h-3.5" />
               <span>مشاهده شبکه</span>
@@ -418,21 +455,21 @@ export default function DashboardPage() {
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="bg-white border border-[#E3E8F0] rounded-xl p-4">
-              <p className="text-xs text-[#64748B]">کل سفارش‌ها</p>
-              <p className="mt-2 text-xl font-bold font-numeric text-[#182230]">{salesStats.total}</p>
+            <div className="surface-card surface-card-interactive p-4 border-t-[3px] border-t-[#152238]">
+              <p className="text-xs font-medium text-[#64748B]">کل سفارش‌ها</p>
+              <p className="mt-2 text-2xl font-bold font-numeric text-[#152238]">{salesStats.total}</p>
             </div>
-            <div className="bg-white border border-[#E3E8F0] rounded-xl p-4">
-              <p className="text-xs text-[#64748B]">در انتظار پرداخت</p>
-              <p className="mt-2 text-xl font-bold font-numeric text-[#A56A0F]">{salesStats.pending}</p>
+            <div className="surface-card surface-card-interactive p-4 border-t-[3px] border-t-[#E6A23C]">
+              <p className="text-xs font-medium text-[#64748B]">در انتظار پرداخت</p>
+              <p className="mt-2 text-2xl font-bold font-numeric text-[#A56A0F]">{salesStats.pending}</p>
             </div>
-            <div className="bg-white border border-[#E3E8F0] rounded-xl p-4">
-              <p className="text-xs text-[#64748B]">تحویل‌شده</p>
-              <p className="mt-2 text-xl font-bold font-numeric text-[#159B76]">{salesStats.delivered}</p>
+            <div className="surface-card surface-card-interactive p-4 border-t-[3px] border-t-[#159B76]">
+              <p className="text-xs font-medium text-[#64748B]">تحویل‌شده</p>
+              <p className="mt-2 text-2xl font-bold font-numeric text-[#159B76]">{salesStats.delivered}</p>
             </div>
-            <div className="bg-white border border-[#E3E8F0] rounded-xl p-4">
-              <p className="text-xs text-[#64748B]">لغوشده</p>
-              <p className="mt-2 text-xl font-bold font-numeric text-[#64748B]">{salesStats.cancelled}</p>
+            <div className="surface-card surface-card-interactive p-4 border-t-[3px] border-t-[#94A3B8]">
+              <p className="text-xs font-medium text-[#64748B]">لغوشده</p>
+              <p className="mt-2 text-2xl font-bold font-numeric text-[#64748B]">{salesStats.cancelled}</p>
             </div>
           </div>
 
@@ -441,7 +478,7 @@ export default function DashboardPage() {
       </div>
 
       {/* Recent Activity Section */}
-      <section className="bg-white border border-[#E3E8F0] rounded-xl overflow-hidden">
+      <section className="surface-card overflow-hidden">
         <div className="px-5 pt-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <div>
             <h2 className="text-base font-semibold text-[#182230]">فعالیت‌های اخیر</h2>
@@ -476,11 +513,11 @@ export default function DashboardPage() {
                 <table className="w-full text-start border-collapse">
                   <thead>
                     <tr className="border-b border-[#E3E8F0] text-xs text-[#64748B]">
-                      <th className="pb-2.5 text-start font-semibold">شماره سفارش</th>
-                      <th className="pb-2.5 text-start font-semibold">مشتری</th>
-                      <th className="pb-2.5 text-start font-semibold">تاریخ</th>
-                      <th className="pb-2.5 text-start font-semibold">مبلغ مشتری</th>
-                      <th className="pb-2.5 text-start font-semibold">وضعیت</th>
+                      <th className="py-2.5 pe-4 text-start font-semibold whitespace-nowrap">شماره سفارش</th>
+                      <th className="py-2.5 px-3 text-start font-semibold whitespace-nowrap">مشتری</th>
+                      <th className="py-2.5 px-3 text-start font-semibold whitespace-nowrap">تاریخ</th>
+                      <th className="py-2.5 px-3 text-start font-semibold whitespace-nowrap">مبلغ مشتری</th>
+                      <th className="py-2.5 ps-3 text-start font-semibold whitespace-nowrap">وضعیت</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E3E8F0] text-sm">
@@ -490,15 +527,17 @@ export default function DashboardPage() {
                         onClick={() => navigate(`/orders/${ord.id}`)}
                         className="hover:bg-[#F5F7FB] cursor-pointer transition-colors"
                       >
-                        <td className="py-3 font-numeric font-medium text-[#3867E8]" dir="ltr">
-                          {ord.orderNumber || ord.id}
+                        <td className="py-3 pe-4 text-start font-numeric font-medium text-[#3867E8] whitespace-nowrap">
+                          <span dir="ltr" className="inline-block">
+                            {ord.orderNumber || ord.id}
+                          </span>
                         </td>
-                        <td className="py-3 font-medium text-[#182230]">{ord.customerName}</td>
-                        <td className="py-3 font-numeric text-xs text-[#64748B]">{ord.createdAt}</td>
-                        <td className="py-3">
+                        <td className="py-3 px-3 font-medium text-[#182230] whitespace-nowrap">{ord.customerName}</td>
+                        <td className="py-3 px-3 font-numeric text-xs text-[#64748B] whitespace-nowrap">{ord.createdAt}</td>
+                        <td className="py-3 px-3 whitespace-nowrap">
                           <MoneyDisplay amount={ord.totalRetailPrice} size="sm" />
                         </td>
-                        <td className="py-3">
+                        <td className="py-3 ps-3 whitespace-nowrap">
                           <StatusBadge status={ord.status} />
                         </td>
                       </tr>
@@ -520,24 +559,26 @@ export default function DashboardPage() {
                 <table className="w-full text-start border-collapse">
                   <thead>
                     <tr className="border-b border-[#E3E8F0] text-xs text-[#64748B]">
-                      <th className="pb-2.5 text-start font-semibold">شناسه تراکنش</th>
-                      <th className="pb-2.5 text-start font-semibold">نوع</th>
-                      <th className="pb-2.5 text-start font-semibold">شرح</th>
-                      <th className="pb-2.5 text-start font-semibold">مبلغ</th>
-                      <th className="pb-2.5 text-start font-semibold">تاریخ</th>
+                      <th className="py-2.5 pe-4 text-start font-semibold whitespace-nowrap">شناسه تراکنش</th>
+                      <th className="py-2.5 px-3 text-start font-semibold whitespace-nowrap">نوع</th>
+                      <th className="py-2.5 px-3 text-start font-semibold whitespace-nowrap">شرح</th>
+                      <th className="py-2.5 px-3 text-start font-semibold whitespace-nowrap">مبلغ</th>
+                      <th className="py-2.5 ps-3 text-start font-semibold whitespace-nowrap">تاریخ</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E3E8F0] text-sm">
                     {transactions.slice(0, 5).map((tx) => (
-                      <tr key={tx.id} className="hover:bg-[#F5F7FB]/60">
-                        <td className="py-3 font-numeric text-xs text-[#64748B]" dir="ltr">
-                          #{tx.id}
+                      <tr key={tx.id} className="hover:bg-[#F5F7FB]/60 transition-colors">
+                        <td className="py-3 pe-4 text-start font-numeric text-xs text-[#64748B] whitespace-nowrap">
+                          <span dir="ltr" className="inline-block">
+                            #{tx.id}
+                          </span>
                         </td>
-                        <td className="py-3">
+                        <td className="py-3 px-3 whitespace-nowrap">
                           <StatusBadge status={tx.type} />
                         </td>
-                        <td className="py-3 text-[#182230] max-w-md truncate">{tx.description}</td>
-                        <td className="py-3">
+                        <td className="py-3 px-3 text-[#182230] max-w-md truncate">{tx.description}</td>
+                        <td className="py-3 px-3 whitespace-nowrap">
                           <MoneyDisplay
                             amount={tx.type === 'CREDIT' ? tx.amount : -tx.amount}
                             showSign
@@ -545,7 +586,7 @@ export default function DashboardPage() {
                             tone={tx.type === 'CREDIT' ? 'success' : 'danger'}
                           />
                         </td>
-                        <td className="py-3 font-numeric text-xs text-[#64748B]">{tx.createdAt}</td>
+                        <td className="py-3 ps-3 font-numeric text-xs text-[#64748B] whitespace-nowrap">{tx.createdAt}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -565,11 +606,11 @@ export default function DashboardPage() {
                 <table className="w-full text-start border-collapse">
                   <thead>
                     <tr className="border-b border-[#E3E8F0] text-xs text-[#64748B]">
-                      <th className="pb-2.5 text-start font-semibold">شناسه</th>
-                      <th className="pb-2.5 text-start font-semibold">نوع پورسانت</th>
-                      <th className="pb-2.5 text-start font-semibold">دوره</th>
-                      <th className="pb-2.5 text-start font-semibold">مبلغ محاسبه‌شده</th>
-                      <th className="pb-2.5 text-start font-semibold">وضعیت</th>
+                      <th className="py-2.5 pe-4 text-start font-semibold whitespace-nowrap">شناسه</th>
+                      <th className="py-2.5 px-3 text-start font-semibold whitespace-nowrap">نوع پورسانت</th>
+                      <th className="py-2.5 px-3 text-start font-semibold whitespace-nowrap">دوره</th>
+                      <th className="py-2.5 px-3 text-start font-semibold whitespace-nowrap">مبلغ محاسبه‌شده</th>
+                      <th className="py-2.5 ps-3 text-start font-semibold whitespace-nowrap">وضعیت</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E3E8F0] text-sm">
@@ -577,19 +618,23 @@ export default function DashboardPage() {
                       <tr
                         key={item.id}
                         onClick={() => navigate('/commissions')}
-                        className="hover:bg-[#F5F7FB] cursor-pointer"
+                        className="hover:bg-[#F5F7FB] cursor-pointer transition-colors"
                       >
-                        <td className="py-3 font-numeric text-xs text-[#64748B]" dir="ltr">
-                          #{item.id}
+                        <td className="py-3 pe-4 text-start font-numeric text-xs text-[#64748B] whitespace-nowrap">
+                          <span dir="ltr" className="inline-block">
+                            #{item.id}
+                          </span>
                         </td>
-                        <td className="py-3 font-medium text-[#182230]">{item.typeLabel}</td>
-                        <td className="py-3 text-xs font-numeric text-[#64748B]" dir="ltr">
-                          {item.cycleLabel}
+                        <td className="py-3 px-3 font-medium text-[#182230] whitespace-nowrap">{item.typeLabel}</td>
+                        <td className="py-3 px-3 text-start text-xs font-numeric text-[#64748B] whitespace-nowrap">
+                          <span dir="ltr" className="inline-block">
+                            {item.cycleLabel}
+                          </span>
                         </td>
-                        <td className="py-3">
+                        <td className="py-3 px-3 whitespace-nowrap">
                           <MoneyDisplay amount={item.amount} size="sm" tone="royal" />
                         </td>
-                        <td className="py-3">
+                        <td className="py-3 ps-3 whitespace-nowrap">
                           <StatusBadge
                             status={item.status}
                             customLabel={COMMISSION_STATUS_LABELS[item.status] || item.status}

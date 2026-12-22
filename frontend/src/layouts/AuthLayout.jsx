@@ -1,5 +1,6 @@
 import React from 'react';
 import { ShieldCheck, Network, LockKeyhole } from 'lucide-react';
+import ThemeToggle from '../components/common/ThemeToggle.jsx';
 
 function GeometricNetworkBackdrop({ dark = false }) {
   const strokeColor = dark ? '#FFFFFF' : '#152238';
@@ -98,14 +99,22 @@ export default function AuthLayout({
 }) {
   if (variant === 'split') {
     return (
-      <div className="min-h-screen bg-[#F5F7FB] lg:grid lg:grid-cols-12">
+      <div className="min-h-screen app-canvas lg:grid lg:grid-cols-12">
         {/* Right Brand Panel (Start column in RTL) */}
-        <aside className="hidden lg:flex lg:col-span-5 relative overflow-hidden bg-[#152238] text-white flex-col justify-between p-10 xl:p-12">
+        <aside className="hidden lg:flex lg:col-span-5 relative overflow-hidden bg-gradient-to-br from-[#172640] via-[#132036] to-[#0D1626] text-white flex-col justify-between p-10 xl:p-12">
           <GeometricNetworkBackdrop dark />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-24 -end-20 w-72 h-72 rounded-full bg-[#3867E8]/20 blur-3xl"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -bottom-24 -start-16 w-72 h-72 rounded-full bg-[#19A995]/15 blur-3xl"
+          />
 
           <div className="relative z-10">
             <div className="flex items-center gap-3.5">
-              <div className="w-12 h-12 rounded-xl bg-white/10 border border-white/15 p-2.5 flex items-center justify-center shrink-0">
+              <div className="w-12 h-12 rounded-2xl bg-white/10 backdrop-blur-sm border border-white/20 p-2.5 flex items-center justify-center shrink-0 shadow-[0_8px_24px_rgba(0,0,0,0.2)]">
                 <img
                   src="/assets/aistudio/logo_f5146daa.svg"
                   alt="لوگوی رسمی پیوند"
@@ -146,13 +155,13 @@ export default function AuthLayout({
               {TRUST_HIGHLIGHTS.map((item) => {
                 const Icon = item.icon;
                 return (
-                  <div key={item.title} className="flex items-start gap-3.5">
-                    <div className="w-9 h-9 rounded-lg bg-white/[0.06] border border-white/10 flex items-center justify-center text-[#19A995] shrink-0 mt-0.5">
+                  <div key={item.title} className="flex items-start gap-3.5 p-3 rounded-2xl bg-white/[0.04] border border-white/[0.06] backdrop-blur-xs">
+                    <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#19A995]/25 to-[#3867E8]/20 border border-white/15 flex items-center justify-center text-[#35D0BA] shrink-0 mt-0.5">
                       <Icon className="w-4 h-4" />
                     </div>
                     <div>
                       <h3 className="text-sm font-semibold text-white">{item.title}</h3>
-                      <p className="text-xs text-[#94A3B8] mt-1 leading-relaxed">
+                      <p className="text-xs text-[#A8B8D1] mt-1 leading-relaxed">
                         {item.description}
                       </p>
                     </div>
@@ -171,15 +180,18 @@ export default function AuthLayout({
         </aside>
 
         {/* Form Column */}
-        <main className="lg:col-span-7 min-h-screen flex flex-col justify-between px-4 sm:px-8 py-8 sm:py-12">
+        <main className="lg:col-span-7 min-h-screen flex flex-col justify-between px-4 sm:px-8 py-8 sm:py-12 relative">
+          <div className="absolute top-5 end-5 z-20">
+            <ThemeToggle />
+          </div>
           {/* Mobile / Tablet Brand Header */}
           <div className="lg:hidden w-full max-w-[460px] mx-auto mb-6">
             <BrandMark compact />
           </div>
 
           <div className="flex-1 flex items-center justify-center">
-            <div className="w-full max-w-[460px]">
-              <div className="bg-white border border-[#E3E8F0] rounded-xl p-6 sm:p-8 shadow-[0_1px_2px_rgba(21,34,56,0.04)]">
+            <div className="w-full max-w-[468px] animate-fade-up">
+              <div className="bg-white border border-[#E3E8F0] rounded-2xl p-6 sm:p-8 shadow-[0_2px_6px_rgba(21,34,56,0.04),0_20px_48px_-16px_rgba(21,34,56,0.12)]">
                 {(title || description) && (
                   <header className="mb-6">
                     {title && (
@@ -212,16 +224,19 @@ export default function AuthLayout({
   }
 
   return (
-    <div className="min-h-screen relative overflow-hidden bg-[#F5F7FB] flex flex-col justify-between px-4 sm:px-6 py-8 sm:py-12">
+    <div className="min-h-screen relative overflow-hidden app-canvas flex flex-col justify-between px-4 sm:px-6 py-8 sm:py-12">
+      <div className="fixed top-5 end-5 z-20">
+        <ThemeToggle />
+      </div>
       <GeometricNetworkBackdrop />
 
       <div className="relative z-10 flex-1 flex flex-col items-center justify-center">
-        <div className="w-full max-w-[460px]">
+        <div className="w-full max-w-[468px] animate-fade-up">
           <div className="mb-6 flex justify-center">
             <BrandMark />
           </div>
 
-          <main className="bg-white border border-[#E3E8F0] rounded-xl p-6 sm:p-8 shadow-[0_1px_2px_rgba(21,34,56,0.04)]">
+          <main className="bg-white border border-[#E3E8F0] rounded-2xl p-6 sm:p-8 shadow-[0_2px_6px_rgba(21,34,56,0.04),0_20px_48px_-16px_rgba(21,34,56,0.12)]">
             {(title || description) && (
               <header className="mb-6">
                 {title && (

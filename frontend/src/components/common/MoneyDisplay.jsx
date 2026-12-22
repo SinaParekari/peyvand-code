@@ -51,19 +51,27 @@ export function WalletBalanceCard({
   onRequestPayout,
 }) {
   return (
-    <div className="bg-[#152238] text-white rounded-xl p-6 border border-[#1e3152]">
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-6">
+    <div className="relative overflow-hidden bg-gradient-to-l from-[#152238] via-[#1B3156] to-[#112440] text-white rounded-2xl p-6 sm:p-7 shadow-[0_14px_34px_-12px_rgba(21,34,56,0.38)] border border-white/[0.06]">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-20 -start-10 w-60 h-60 rounded-full bg-[#3867E8]/26 blur-3xl"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -bottom-24 end-10 w-60 h-60 rounded-full bg-[#19A995]/22 blur-3xl"
+      />
+      <div className="relative z-10 flex flex-col md:flex-row md:items-center md:justify-between gap-6">
         <div>
-          <div className="flex items-center gap-2 text-[#AAB9D0] text-sm">
-            <Wallet className="w-4 h-4 text-[#19A995]" />
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-[#D6E2F5] text-xs font-medium">
+            <Wallet className="w-3.5 h-3.5 text-[#5CEAD5]" />
             <span>موجودی فعلی کیف پول عضو</span>
           </div>
-          <div className="mt-3">
+          <div className="mt-3.5">
             <MoneyDisplay amount={balance} size="2xl" tone="white" />
           </div>
-          <p className="mt-2 text-xs text-[#AAB9D0]">
+          <p className="mt-2.5 text-xs text-[#B7C6DC]">
             موجودی ثبت‌شده واقعی در دفتر کل کیف پول · درخواست‌های برداشت در انتظار:{' '}
-            <span className="font-numeric text-white font-medium" dir="ltr">
+            <span className="font-numeric text-[#5CEAD5] font-semibold" dir="ltr">
               {formatNumber(pendingPayoutAmount)}
             </span>{' '}
             تومان
@@ -75,7 +83,7 @@ export function WalletBalanceCard({
             <button
               type="button"
               onClick={onTopUp}
-              className="inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg bg-[#3867E8] hover:bg-[#2c55cc] text-white text-sm font-medium transition-colors whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-2 h-10.5 px-5 rounded-xl bg-gradient-to-l from-[#3867E8] to-[#2c55cc] hover:from-[#4775f5] hover:to-[#325ed9] text-white text-sm font-semibold shadow-[0_8px_22px_-6px_rgba(56,103,232,0.75)] hover:-translate-y-0.5 transition-all whitespace-nowrap"
             >
               <ArrowDownLeft className="w-4 h-4" />
               <span>شارژ کیف پول</span>
@@ -85,9 +93,9 @@ export function WalletBalanceCard({
             <button
               type="button"
               onClick={onRequestPayout}
-              className="inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg bg-white/10 hover:bg-white/15 text-white border border-white/15 text-sm font-medium transition-colors whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-2 h-10.5 px-5 rounded-xl bg-white/10 hover:bg-white/16 text-white border border-white/15 backdrop-blur-xs text-sm font-semibold transition-all whitespace-nowrap"
             >
-              <ArrowUpLeft className="w-4 h-4" />
+              <ArrowUpLeft className="w-4 h-4 text-[#5CEAD5]" />
               <span>درخواست برداشت وجه</span>
             </button>
           )}
@@ -115,10 +123,10 @@ export function PaymentMethodCard({
       disabled={disabled}
       onClick={() => onSelect(method)}
       aria-pressed={selected}
-      className={`w-full text-start rounded-xl p-5 border transition-colors ${
+      className={`w-full text-start rounded-2xl p-5 border transition-all duration-200 ${
         selected
-          ? 'bg-[#3867E8]/[0.03] border-[#3867E8] ring-1 ring-[#3867E8]'
-          : 'bg-white border-[#E3E8F0] hover:border-[#3867E8]/50'
+          ? 'bg-[#3867E8]/[0.04] border-[#3867E8] ring-2 ring-[#3867E8]/25 shadow-[0_8px_22px_-10px_rgba(56,103,232,0.35)]'
+          : 'bg-white border-[#E3E8F0] hover:border-[#3867E8]/45 hover:shadow-[0_6px_18px_-8px_rgba(21,34,56,0.08)]'
       } ${disabled ? 'opacity-60 cursor-not-allowed' : ''}`}
     >
       <div className="flex items-start justify-between gap-3">

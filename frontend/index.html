@@ -22,6 +22,19 @@
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Vazirmatn:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('peyvand-theme') || 'light';
+          var allowed = ['light', 'dark', 'emerald', 'sunset', 'obsidian'];
+          var theme = allowed.indexOf(saved) >= 0 ? saved : 'light';
+          document.documentElement.setAttribute('data-theme', theme);
+          if (theme === 'dark' || theme === 'obsidian') {
+            document.documentElement.classList.add('dark');
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body class="bg-[#F5F7FB] text-[#182230] antialiased selection:bg-[#3867E8]/15 selection:text-[#152238]">
     <div id="root"></div>

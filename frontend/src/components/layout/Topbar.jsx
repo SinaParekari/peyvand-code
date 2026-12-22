@@ -13,6 +13,7 @@ import {
   Plus,
 } from 'lucide-react';
 import { useMemberApp } from '../../context/MemberAppContext.jsx';
+import ThemeToggle from '../common/ThemeToggle.jsx';
 
 const ROUTE_TITLES = [
   { pattern: /^\/$/, crumbs: [{ label: 'داشبورد', to: '/' }] },
@@ -135,14 +136,14 @@ export default function Topbar({ onOpenMobileMenu, onLogout }) {
   const hasResults = quickResults.orders.length > 0 || quickResults.customers.length > 0;
 
   return (
-    <header className="sticky top-0 z-30 h-16 bg-white border-b border-[#E3E8F0] px-4 sm:px-6 flex items-center justify-between gap-4">
+    <header className="sticky top-0 z-30 h-16 bg-white/85 backdrop-blur-md border-b border-[#E3E8F0]/80 shadow-[0_1px_12px_rgba(21,34,56,0.03)] px-4 sm:px-6 flex items-center justify-between gap-4">
       {/* Start: Mobile menu button + Breadcrumbs */}
       <div className="flex items-center gap-3 min-w-0">
         <button
           type="button"
           onClick={onOpenMobileMenu}
           aria-label="باز کردن منوی ناوبری"
-          className="lg:hidden w-9 h-9 rounded-lg border border-[#E3E8F0] flex items-center justify-center text-[#152238] hover:bg-[#F5F7FB] shrink-0"
+          className="lg:hidden w-9 h-9 rounded-xl border border-[#E3E8F0] bg-white flex items-center justify-center text-[#152238] hover:bg-[#F5F7FB] hover:border-[#CBD5E1] transition-colors shrink-0"
         >
           <Menu className="w-5 h-5" />
         </button>
@@ -154,7 +155,7 @@ export default function Topbar({ onOpenMobileMenu, onLogout }) {
       {/* End: Quick Search, Create Order, Notifications, Profile Dropdown */}
       <div className="flex items-center gap-2.5 shrink-0">
         {/* Global Quick Search */}
-        <div ref={searchRef} className="relative hidden md:block w-64">
+        <div ref={searchRef} className="relative hidden md:block w-64 lg:w-72">
           <Search className="w-4 h-4 text-[#64748B] absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
           <input
             type="search"
@@ -166,10 +167,10 @@ export default function Topbar({ onOpenMobileMenu, onLogout }) {
             }}
             placeholder="جستجوی سفارش یا مشتری..."
             aria-label="جستجوی سریع در سفارش‌ها و مشتریان"
-            className="w-full h-9 ps-9 pe-3 rounded-lg bg-[#F5F7FB] border border-[#E3E8F0] text-xs text-[#182230] placeholder:text-[#64748B] focus:bg-white focus:outline-none focus:border-[#3867E8]"
+            className="w-full h-9.5 ps-9 pe-3 rounded-xl bg-[#F5F7FB]/90 border border-[#E3E8F0] text-xs text-[#182230] placeholder:text-[#7A8AA3] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#3867E8]/20 focus:border-[#3867E8] transition-all"
           />
           {searchOpen && query.trim() && (
-            <div className="absolute top-11 start-0 w-80 bg-white border border-[#E3E8F0] rounded-xl shadow-lg p-2 z-50">
+            <div className="animate-dropdown-in absolute top-11 start-0 w-80 bg-white border border-[#E3E8F0] rounded-2xl shadow-[0_16px_40px_-10px_rgba(21,34,56,0.18)] p-2 z-50">
               {!hasResults ? (
                 <p className="text-xs text-[#64748B] text-center py-4">نتیجه‌ای یافت نشد.</p>
               ) : (
@@ -227,11 +228,14 @@ export default function Topbar({ onOpenMobileMenu, onLogout }) {
         {/* Primary Quick Action */}
         <Link
           to="/orders/create"
-          className="hidden sm:inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#3867E8] hover:bg-[#2c55cc] text-white text-xs font-medium transition-colors whitespace-nowrap shrink-0"
+          className="hidden sm:inline-flex items-center gap-1.5 h-9.5 px-4 rounded-xl bg-gradient-to-l from-[#3867E8] to-[#2c55cc] hover:from-[#2f5cd9] hover:to-[#244ab8] text-white text-xs font-semibold shadow-[0_6px_16px_-6px_rgba(56,103,232,0.65)] hover:shadow-[0_10px_22px_-6px_rgba(56,103,232,0.7)] hover:-translate-y-[1px] transition-all whitespace-nowrap shrink-0"
         >
           <Plus className="w-4 h-4" />
           <span>سفارش جدید</span>
         </Link>
+
+        {/* Theme Toggle */}
+        <ThemeToggle />
 
         {/* Notifications */}
         <div ref={notifRef} className="relative">
@@ -243,18 +247,18 @@ export default function Topbar({ onOpenMobileMenu, onLogout }) {
             }}
             aria-label="اعلان‌ها"
             aria-expanded={notifOpen}
-            className="relative w-9 h-9 rounded-lg border border-[#E3E8F0] bg-white hover:bg-[#F5F7FB] flex items-center justify-center text-[#152238] transition-colors"
+            className="relative w-9.5 h-9.5 rounded-xl border border-[#E3E8F0] bg-white hover:bg-[#F5F7FB] hover:border-[#CBD5E1] flex items-center justify-center text-[#152238] transition-all"
           >
             <Bell className="w-4 h-4" />
             {unreadCount > 0 && (
-              <span className="absolute -top-1 -end-1 min-w-[18px] h-[18px] px-1 rounded-md bg-[#3867E8] text-white text-[10px] font-numeric font-semibold flex items-center justify-center">
+              <span className="absolute -top-1 -end-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#3867E8] text-white text-[10px] font-numeric font-bold flex items-center justify-center ring-2 ring-white shadow-sm">
                 {unreadCount}
               </span>
             )}
           </button>
 
           {notifOpen && (
-            <div className="absolute top-11 end-0 w-80 sm:w-96 bg-white border border-[#E3E8F0] rounded-xl shadow-lg overflow-hidden z-50">
+            <div className="animate-dropdown-in absolute top-11.5 end-0 w-80 sm:w-96 bg-white border border-[#E3E8F0] rounded-2xl shadow-[0_16px_40px_-10px_rgba(21,34,56,0.18)] overflow-hidden z-50">
               <div className="px-4 py-3 border-b border-[#E3E8F0] flex items-center justify-between">
                 <span className="text-sm font-semibold text-[#182230]">اعلان‌های پنل</span>
                 {unreadCount > 0 && (
@@ -306,19 +310,19 @@ export default function Topbar({ onOpenMobileMenu, onLogout }) {
             }}
             aria-expanded={profileOpen}
             aria-label="منوی حساب کاربری"
-            className="h-9 ps-2 pe-2.5 rounded-lg border border-[#E3E8F0] bg-white hover:bg-[#F5F7FB] flex items-center gap-2 transition-colors"
+            className="h-9.5 ps-2 pe-3 rounded-xl border border-[#E3E8F0] bg-white hover:bg-[#F5F7FB] hover:border-[#CBD5E1] flex items-center gap-2 transition-all"
           >
-            <span className="w-6 h-6 rounded-md bg-[#152238] text-white text-xs font-bold flex items-center justify-center shrink-0">
+            <span className="w-6.5 h-6.5 rounded-lg bg-gradient-to-br from-[#152238] to-[#27406b] text-white text-xs font-bold flex items-center justify-center shrink-0">
               {profile.fullName.slice(0, 1)}
             </span>
-            <span className="hidden sm:inline text-xs font-medium text-[#182230] max-w-[110px] truncate">
+            <span className="hidden sm:inline text-xs font-semibold text-[#182230] max-w-[110px] truncate">
               {profile.fullName}
             </span>
-            <ChevronDown className="w-3.5 h-3.5 text-[#64748B]" />
+            <ChevronDown className={`w-3.5 h-3.5 text-[#64748B] transition-transform duration-200 ${profileOpen ? 'rotate-180' : ''}`} />
           </button>
 
           {profileOpen && (
-            <div className="absolute top-11 end-0 w-56 bg-white border border-[#E3E8F0] rounded-xl shadow-lg py-1.5 z-50">
+            <div className="animate-dropdown-in absolute top-11.5 end-0 w-60 bg-white border border-[#E3E8F0] rounded-2xl shadow-[0_16px_40px_-10px_rgba(21,34,56,0.18)] py-1.5 z-50">
               <div className="px-3.5 py-2.5 border-b border-[#E3E8F0]">
                 <p className="text-sm font-semibold text-[#182230] truncate">{profile.fullName}</p>
                 <p className="text-xs text-[#64748B] font-numeric mt-0.5 text-end" dir="ltr">
