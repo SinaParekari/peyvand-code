@@ -85,24 +85,20 @@ def _shift_month(year: int, month: int, delta_months: int) -> str:
 
 
 def _build_config_snapshot() -> tuple[dict, list[dict]]:
+    from MLMConfig.services import build_cycle_config_snapshot
+
     config = MLMSystemConfig.objects.filter(is_active=True).first()
     ranks = list(
         RankTierConfig.objects.filter(is_active=True).order_by("tier_order")
     )
 
     if config is not None:
-        rates = config.unilevel_rates or DEFAULT_UNILEVEL_RATES
-        min_monthly_pbv = str(config.min_monthly_pbv)
-        matching_bonus_rate = str(config.matching_bonus_rate)
-        max_tree_depth = config.max_tree_depth
-    else:
-        rates = DEFAULT_UNILEVEL_RATES
-        min_monthly_pbv = "50.00"
-        matching_bonus_rate = "0.1000"
-        max_tree_depth = 10
+        snapshot = build_cycle_config_snapshot(active_only=True)
+        return snapshot, list(snapshot.get("rank_tiers") or [])
 
     rank_dicts = [
         {
+            "id": rank.pk,
             "tier_order": rank.tier_order,
             "name": rank.name,
             "required_pbv": str(rank.required_pbv),
@@ -115,11 +111,11 @@ def _build_config_snapshot() -> tuple[dict, list[dict]]:
     ]
 
     snapshot = {
-        "min_monthly_pbv": min_monthly_pbv,
-        "matching_bonus_rate": matching_bonus_rate,
-        "unilevel_rates": {str(k): str(v) for k, v in rates.items()},
-        "max_tree_depth": max_tree_depth,
-        "ranks": rank_dicts,
+        "min_monthly_pbv": "500.00",
+        "matching_bonus_rate": "0.1000",
+        "unilevel_rates": {str(k): str(v) for k, v in DEFAULT_UNILEVEL_RATES.items()},
+        "max_tree_depth": 10,
+        "rank_tiers": rank_dicts,
     }
     return snapshot, rank_dicts
 

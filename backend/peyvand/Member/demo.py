@@ -32,8 +32,8 @@ def seed_demo_members(count=DEMO_MEMBER_COUNT):
 
     for index in range(1, count + 1):
 
-        # Use deterministic phone numbers to prevent duplicates.
-        phone_number = f"+98912000{index:04d}"
+        # Use deterministic phone numbers (disjoint from user/demo.py staff 0001-0005 & base users 1001-1030).
+        phone_number = f"+98912000{2000 + index:04d}"
 
         # Skip members that already exist.
         existing_member = MemberProfile.objects.filter(
