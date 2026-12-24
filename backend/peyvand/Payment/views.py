@@ -1,6 +1,8 @@
 from rest_framework.generics import ListAPIView, RetrieveAPIView
 from rest_framework.response import Response
 from rest_framework import status
+from rest_framework.throttling import UserRateThrottle
+from peyvand.throttles import PostScopedRateThrottle
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.exceptions import PermissionDenied
@@ -14,6 +16,8 @@ from Payment.services import create_payout_request
 class PayoutRequestListCreateView(ListAPIView):
     serializer_class = PayoutRequestListSerializer
     permission_classes = [IsApprovedActiveMember]
+    throttle_classes = [UserRateThrottle, PostScopedRateThrottle]
+    throttle_scope = "payout_create"
 
     def get_queryset(self):
         return (

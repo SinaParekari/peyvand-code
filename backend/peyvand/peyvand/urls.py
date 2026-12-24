@@ -16,11 +16,8 @@ Including another URLconf
 """
 from django.contrib import admin
 from django.urls import path, include
-from rest_framework_simplejwt.views import (
-    TokenObtainPairView,
-    TokenRefreshView,
-)
 from .admin_tools import admin_tools_view
+from .throttles import ThrottledTokenObtainPairView, ThrottledTokenRefreshView
 from .views import home
 
 from drf_spectacular.views import (
@@ -36,12 +33,12 @@ urlpatterns = [
     path('admin/', admin.site.urls),
     path(
         "api/auth/token/",
-        TokenObtainPairView.as_view(),
+        ThrottledTokenObtainPairView.as_view(),
         name="token_obtain_pair",
     ),
     path(
         "api/auth/token/refresh/",
-        TokenRefreshView.as_view(),
+        ThrottledTokenRefreshView.as_view(),
         name="token_refresh",
     ),
     path("", home, name="home"),

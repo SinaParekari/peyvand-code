@@ -155,6 +155,25 @@ REST_FRAMEWORK = {
     ),
 
     "PAGE_SIZE": 20,
+
+    # Uses Django's default LocMemCache for single-process dev.
+    # For multi-worker Docker deployments, configure Redis in CACHES.
+    "DEFAULT_THROTTLE_CLASSES": [
+        "rest_framework.throttling.AnonRateThrottle",
+        "rest_framework.throttling.UserRateThrottle",
+    ],
+    "DEFAULT_THROTTLE_RATES": {
+        "anon": env("THROTTLE_RATE_ANON", default="30/minute"),
+        "user": env("THROTTLE_RATE_USER", default="120/minute"),
+        "login": env("THROTTLE_RATE_LOGIN", default="10/minute"),
+        "token_refresh": env("THROTTLE_RATE_TOKEN_REFRESH", default="20/minute"),
+        "register": env("THROTTLE_RATE_REGISTER", default="5/hour"),
+        "change_password": env("THROTTLE_RATE_CHANGE_PASSWORD", default="5/hour"),
+        "public_order_pay": env("THROTTLE_RATE_PUBLIC_ORDER_PAY", default="10/minute"),
+        "topup_create": env("THROTTLE_RATE_TOPUP_CREATE", default="10/hour"),
+        "payout_create": env("THROTTLE_RATE_PAYOUT_CREATE", default="10/hour"),
+    },
+    "EXCEPTION_HANDLER": "peyvand.throttles.throttled_exception_handler",
 }
 
 SPECTACULAR_SETTINGS = {
@@ -491,6 +510,11 @@ LOGGING = {
             "propagate": False,
         },
         "peyvand.admin_tools": {
+            "handlers": _active_handlers,
+            "level": LOG_LEVEL,
+            "propagate": False,
+        },
+        "peyvand.throttles": {
             "handlers": _active_handlers,
             "level": LOG_LEVEL,
             "propagate": False,

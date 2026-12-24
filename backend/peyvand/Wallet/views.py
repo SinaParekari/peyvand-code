@@ -22,6 +22,8 @@ from .services import get_member_wallet, fail_topup, fail_topup_immediately
 from CustomerContact.permissions import IsApprovedActiveMember
 
 from rest_framework.permissions import AllowAny
+from rest_framework.throttling import UserRateThrottle
+from peyvand.throttles import PostScopedRateThrottle
 from rest_framework.exceptions import ValidationError
 
 from Payment.services import (
@@ -146,6 +148,7 @@ class WalletTransactionsView(ListAPIView):
 class ZibalCallbackView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
+    throttle_classes = []
 
     def _build_frontend_redirect(
         self,
@@ -263,6 +266,8 @@ class ZibalCallbackView(APIView):
 class WalletTopUpListCreateView(ListAPIView):
     permission_classes = [IsApprovedActiveMember]
     serializer_class = WalletTopUpListSerializer
+    throttle_classes = [UserRateThrottle, PostScopedRateThrottle]
+    throttle_scope = "topup_create"
 
     def get_queryset(self):
         return (

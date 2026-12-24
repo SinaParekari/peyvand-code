@@ -317,6 +317,13 @@ function translateDrfMessage(message) {
   if (lower.includes('maximum hierarchy depth')) {
     return 'امکان ثبت‌نام زیرمجموعه این معرف وجود ندارد (حداکثر عمق شبکه تکمیل شده است).';
   }
+  if (lower.includes('request was throttled')) {
+    const secMatch = msg.match(/(\d+)\s*second/i);
+    if (secMatch) {
+      return `تعداد درخواست‌های شما بیش از حد مجاز است. لطفاً ${secMatch[1]} ثانیه دیگر دوباره تلاش کنید.`;
+    }
+    return 'تعداد درخواست‌های شما بیش از حد مجاز است. لطفاً کمی بعد دوباره تلاش کنید.';
+  }
   if (lower.includes('valid phone')) {
     return 'شماره موبایل واردشده معتبر نیست (مثال: 09123487612).';
   }

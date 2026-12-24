@@ -10,6 +10,7 @@ from rest_framework import status
 from rest_framework.exceptions import ValidationError as DRFValidationError
 from rest_framework.generics import GenericAPIView, ListAPIView, RetrieveAPIView
 from rest_framework.permissions import AllowAny
+from rest_framework.throttling import AnonRateThrottle, ScopedRateThrottle
 from rest_framework.response import Response
 
 from CustomerContact.permissions import IsApprovedActiveMember
@@ -199,6 +200,8 @@ class PublicOrderPayAPIView(GenericAPIView):
     serializer_class = PublicOrderPayResponseSerializer
     permission_classes = [AllowAny]
     authentication_classes = []
+    throttle_classes = [AnonRateThrottle, ScopedRateThrottle]
+    throttle_scope = "public_order_pay"
 
     @extend_schema(
         summary="Initiate Zibal test payment for a public order link",
@@ -265,6 +268,7 @@ class PublicOrderZibalCallbackView(GenericAPIView):
     serializer_class = PublicOrderCallbackResponseSerializer
     permission_classes = [AllowAny]
     authentication_classes = []
+    throttle_classes = []
 
     def _build_frontend_redirect(
         self,
