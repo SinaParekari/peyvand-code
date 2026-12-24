@@ -3,6 +3,11 @@ from django import forms
 from django.contrib import admin, messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
+from import_export import resources
+from import_export.admin import ExportMixin
+from unfold.admin import ModelAdmin
+from unfold.contrib.filters.admin import RangeDateTimeFilter
+from unfold.contrib.import_export.forms import SelectableFieldsExportForm
 
 from .models import Payment, PayoutRequest
 from .services import (
@@ -103,8 +108,47 @@ class PayoutRequestAdminForm(forms.ModelForm):
         return cleaned
 
 
+class PaymentResource(resources.ModelResource):
+    class Meta:
+        model = Payment
+        fields = (
+            "id",
+            "order__order_number",
+            "wallet_top_up__reference_code",
+            "payment_method",
+            "payer_type",
+            "amount",
+            "status",
+            "provider",
+            "provider_transaction_id",
+            "paid_at",
+            "created_at",
+        )
+        export_order = fields
+
+
+class PayoutRequestResource(resources.ModelResource):
+    class Meta:
+        model = PayoutRequest
+        fields = (
+            "id",
+            "member__referral_code",
+            "amount",
+            "iban",
+            "status",
+            "reviewed_by__phone_number",
+            "created_at",
+            "reviewed_at",
+            "paid_at",
+        )
+        export_order = fields
+
+
 @admin.register(Payment)
-class PaymentAdmin(admin.ModelAdmin):
+class PaymentAdmin(ExportMixin, ModelAdmin):
+    resource_class = PaymentResource
+    export_form_class = SelectableFieldsExportForm
+    list_filter_submit = True
 
     list_display = (
         "id",
@@ -124,7 +168,7 @@ class PaymentAdmin(admin.ModelAdmin):
         "payment_method",
         "payer_type",
         "provider",
-        "created_at",
+        ("created_at", RangeDateTimeFilter),
     )
 
     search_fields = (
@@ -167,8 +211,11 @@ class PaymentAdmin(admin.ModelAdmin):
 
 
 @admin.register(PayoutRequest)
-class PayoutRequestAdmin(admin.ModelAdmin):
+class PayoutRequestAdmin(ExportMixin, ModelAdmin):
     form = PayoutRequestAdminForm
+    resource_class = PayoutRequestResource
+    export_form_class = SelectableFieldsExportForm
+    list_filter_submit = True
 
     list_display = (
         "id",
@@ -184,7 +231,7 @@ class PayoutRequestAdmin(admin.ModelAdmin):
 
     list_filter = (
         "status",
-        "created_at",
+        ("created_at", RangeDateTimeFilter),
         "reviewed_at",
         "paid_at",
     )

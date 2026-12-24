@@ -4,6 +4,11 @@ from django.contrib import admin, messages
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
+from import_export import resources
+from import_export.admin import ExportMixin
+from unfold.admin import ModelAdmin, TabularInline
+from unfold.contrib.filters.admin import RangeDateTimeFilter
+from unfold.contrib.import_export.forms import SelectableFieldsExportForm
 
 from History.services import (
     ALLOWED_TRANSITIONS,
@@ -38,7 +43,31 @@ class OrderAdminForm(forms.ModelForm):
         value = (self.cleaned_data.get("tracking_code") or "").strip()
         return value or None
 
-class OrderItemInline(admin.TabularInline):
+class OrderResource(resources.ModelResource):
+    class Meta:
+        model = Order
+        fields = (
+            "id",
+            "order_number",
+            "member__referral_code",
+            "customer__full_name",
+            "status",
+            "payment_method",
+            "profit_settlement_method",
+            "total_member_price",
+            "total_retail_price",
+            "total_profit",
+            "total_bv",
+            "tracking_code",
+            "paid_at",
+            "shipped_at",
+            "delivered_at",
+            "created_at",
+        )
+        export_order = fields
+
+
+class OrderItemInline(TabularInline):
     model = OrderItem
     extra = 0
     can_delete = False
@@ -68,8 +97,11 @@ class OrderItemInline(admin.TabularInline):
 
 
 @admin.register(Order)
-class OrderAdmin(admin.ModelAdmin):
+class OrderAdmin(ExportMixin, ModelAdmin):
     form = OrderAdminForm
+    resource_class = OrderResource
+    export_form_class = SelectableFieldsExportForm
+    list_filter_submit = True
 
     list_display = (
         "order_number",
@@ -89,7 +121,7 @@ class OrderAdmin(admin.ModelAdmin):
         "payment_method",
         "profit_settlement_method",
         "commission_cycle",
-        "created_at",
+        ("created_at", RangeDateTimeFilter),
     )
 
     search_fields = (
@@ -429,7 +461,7 @@ class OrderAdmin(admin.ModelAdmin):
 
 
 @admin.register(OrderItem)
-class OrderItemAdmin(admin.ModelAdmin):
+class OrderItemAdmin(ModelAdmin):
 
     list_display = (
         "order",

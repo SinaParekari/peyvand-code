@@ -1,10 +1,12 @@
 
 from django.contrib import admin
+from unfold.admin import ModelAdmin
+
 from .models import MLMSystemConfig, RankTierConfig
 
 
 @admin.register(MLMSystemConfig)
-class MLMSystemConfigAdmin(admin.ModelAdmin):
+class MLMSystemConfigAdmin(ModelAdmin):
 
     list_display = (
         "id",
@@ -76,7 +78,7 @@ class MLMSystemConfigAdmin(admin.ModelAdmin):
     )
 
 @admin.register(RankTierConfig)
-class RankTierConfigAdmin(admin.ModelAdmin):
+class RankTierConfigAdmin(ModelAdmin):
 
     list_display = (
         "tier_order",

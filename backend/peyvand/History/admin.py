@@ -1,11 +1,14 @@
 
 from django.contrib import admin
+from unfold.admin import ModelAdmin
+from unfold.contrib.filters.admin import RangeDateTimeFilter
 
 from .models import OrderStatusHistory
 
 
 @admin.register(OrderStatusHistory)
-class OrderStatusHistoryAdmin(admin.ModelAdmin):
+class OrderStatusHistoryAdmin(ModelAdmin):
+    list_filter_submit = True
 
     list_display = (
         "order",
@@ -18,7 +21,7 @@ class OrderStatusHistoryAdmin(admin.ModelAdmin):
     list_filter = (
         "old_status",
         "new_status",
-        "created_at",
+        ("created_at", RangeDateTimeFilter),
     )
 
     search_fields = (

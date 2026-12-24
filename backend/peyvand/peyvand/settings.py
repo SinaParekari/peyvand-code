@@ -13,6 +13,7 @@ https://docs.djangoproject.com/en/6.1/ref/settings/
 from pathlib import Path
 import environ
 from datetime import timedelta
+from django.urls import reverse_lazy
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -37,6 +38,12 @@ ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=[])
 # Application definition
 
 INSTALLED_APPS = [
+    # Admin UI & Utilities (unfold must precede django.contrib.admin)
+    "unfold",
+    "unfold.contrib.filters",
+    "unfold.contrib.import_export",
+    "import_export",
+    "rangefilter",
     'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',
@@ -217,6 +224,171 @@ USE_TZ = True
 STATIC_URL = 'static/'
 STATIC_ROOT = BASE_DIR / "staticfiles"
 
+
+IMPORT_EXPORT_USE_TRANSACTIONS = True
+
+UNFOLD = {
+    "SITE_TITLE": "PEYVAND Admin",
+    "SITE_HEADER": "PEYVAND",
+    "SITE_SUBHEADER": "MLM & Network Operations",
+    "SHOW_HISTORY": True,
+    "SHOW_VIEW_ON_SITE": False,
+    "DASHBOARD_CALLBACK": "peyvand.admin_dashboard.dashboard_callback",
+    "COLORS": {
+        "primary": {
+            "50": "239 246 255",
+            "100": "219 234 254",
+            "200": "191 219 254",
+            "300": "147 197 253",
+            "400": "96 165 250",
+            "500": "59 108 232",
+            "600": "43 92 217",
+            "700": "35 75 181",
+            "800": "30 64 175",
+            "900": "23 37 84",
+            "950": "17 24 39",
+        },
+    },
+    "SIDEBAR": {
+        "show_search": True,
+        "show_all_applications": False,
+        "navigation": [
+            {
+                "title": "Overview",
+                "items": [
+                    {
+                        "title": "Dashboard",
+                        "icon": "dashboard",
+                        "link": reverse_lazy("admin:index"),
+                    },
+                ],
+            },
+            {
+                "title": "Operations",
+                "separator": True,
+                "items": [
+                    {
+                        "title": "Orders",
+                        "icon": "shopping_bag",
+                        "link": reverse_lazy("admin:Order_order_changelist"),
+                        "badge": "peyvand.admin_dashboard.awaiting_orders_badge",
+                    },
+                    {
+                        "title": "Order Items",
+                        "icon": "inventory_2",
+                        "link": reverse_lazy("admin:Order_orderitem_changelist"),
+                    },
+                    {
+                        "title": "Order Status History",
+                        "icon": "history",
+                        "link": reverse_lazy("admin:History_orderstatushistory_changelist"),
+                    },
+                    {
+                        "title": "Customers",
+                        "icon": "contacts",
+                        "link": reverse_lazy("admin:CustomerContact_customercontact_changelist"),
+                    },
+                ],
+            },
+            {
+                "title": "Network & Catalog",
+                "separator": True,
+                "items": [
+                    {
+                        "title": "Members",
+                        "icon": "hub",
+                        "link": reverse_lazy("admin:Member_memberprofile_changelist"),
+                        "badge": "peyvand.admin_dashboard.pending_members_badge",
+                    },
+                    {
+                        "title": "Products",
+                        "icon": "storefront",
+                        "link": reverse_lazy("admin:Product_product_changelist"),
+                    },
+                ],
+            },
+            {
+                "title": "Finance",
+                "separator": True,
+                "items": [
+                    {
+                        "title": "Payout Requests",
+                        "icon": "payments",
+                        "link": reverse_lazy("admin:Payment_payoutrequest_changelist"),
+                        "badge": "peyvand.admin_dashboard.pending_payouts_badge",
+                    },
+                    {
+                        "title": "Payments",
+                        "icon": "credit_card",
+                        "link": reverse_lazy("admin:Payment_payment_changelist"),
+                    },
+                    {
+                        "title": "Wallets",
+                        "icon": "account_balance_wallet",
+                        "link": reverse_lazy("admin:Wallet_wallet_changelist"),
+                    },
+                    {
+                        "title": "Wallet Top-Ups",
+                        "icon": "add_card",
+                        "link": reverse_lazy("admin:Wallet_wallettopup_changelist"),
+                    },
+                    {
+                        "title": "Ledger Entries",
+                        "icon": "receipt_long",
+                        "link": reverse_lazy("admin:Wallet_ledgerentry_changelist"),
+                    },
+                ],
+            },
+            {
+                "title": "Commissions",
+                "separator": True,
+                "items": [
+                    {
+                        "title": "Monthly Cycles",
+                        "icon": "calendar_month",
+                        "link": reverse_lazy("admin:Commission_monthlycommissioncycle_changelist"),
+                    },
+                    {
+                        "title": "Member Snapshots",
+                        "icon": "analytics",
+                        "link": reverse_lazy("admin:Commission_membermonthlysnapshot_changelist"),
+                    },
+                    {
+                        "title": "Commission Entries",
+                        "icon": "percent",
+                        "link": reverse_lazy("admin:Commission_commissionentry_changelist"),
+                    },
+                ],
+            },
+            {
+                "title": "Configuration & Access",
+                "separator": True,
+                "items": [
+                    {
+                        "title": "MLM System Config",
+                        "icon": "tune",
+                        "link": reverse_lazy("admin:MLMConfig_mlmsystemconfig_changelist"),
+                    },
+                    {
+                        "title": "Rank Tiers",
+                        "icon": "military_tech",
+                        "link": reverse_lazy("admin:MLMConfig_ranktierconfig_changelist"),
+                    },
+                    {
+                        "title": "Users",
+                        "icon": "group",
+                        "link": reverse_lazy("admin:user_user_changelist"),
+                    },
+                    {
+                        "title": "Groups",
+                        "icon": "admin_panel_settings",
+                        "link": reverse_lazy("admin:auth_group_changelist"),
+                    },
+                ],
+            },
+        ],
+    },
+}
 
 # Email
 # https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration

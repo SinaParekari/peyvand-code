@@ -6,6 +6,10 @@ django-cors-headers==4.9.0
 django-environ==0.14.0
 django-phonenumber-field==9.0.0
 phonenumbers==9.0.45
+django-unfold==0.113.0
+django-import-export==4.4.8
+django-admin-rangefilter==0.15.0
+openpyxl==3.1.5
 psycopg==3.3.10
 psycopg-binary==3.3.10
 PyJWT==2.15.1

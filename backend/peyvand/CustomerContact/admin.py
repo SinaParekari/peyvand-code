@@ -1,10 +1,14 @@
 
 from django.contrib import admin
+from unfold.admin import ModelAdmin
+from unfold.contrib.filters.admin import RangeDateTimeFilter
+
 from .models import CustomerContact
 
 
 @admin.register(CustomerContact)
-class CustomerContactAdmin(admin.ModelAdmin):
+class CustomerContactAdmin(ModelAdmin):
+    list_filter_submit = True
 
     # List page
     list_display = (
@@ -16,7 +20,7 @@ class CustomerContactAdmin(admin.ModelAdmin):
     )
 
     list_filter = (
-        "created_at",
+        ("created_at", RangeDateTimeFilter),
         "updated_at",
     )
 

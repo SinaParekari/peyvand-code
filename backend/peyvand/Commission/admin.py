@@ -1,10 +1,51 @@
 
 from django.contrib import admin
-from .models import MonthlyCommissionCycle, MemberMonthlySnapshot, CommissionEntry
+from import_export import resources
+from import_export.admin import ExportMixin
+from unfold.admin import ModelAdmin
+from unfold.contrib.filters.admin import RangeDateTimeFilter
+from unfold.contrib.import_export.forms import SelectableFieldsExportForm
+
+from .models import CommissionEntry, MemberMonthlySnapshot, MonthlyCommissionCycle
+
+
+class MemberMonthlySnapshotResource(resources.ModelResource):
+    class Meta:
+        model = MemberMonthlySnapshot
+        fields = (
+            "member__referral_code",
+            "cycle__period",
+            "sponsor_snapshot__referral_code",
+            "personal_bv",
+            "group_bv",
+            "qualified_frontline_count",
+            "qualified",
+            "created_at",
+        )
+        export_order = fields
+
+
+class CommissionEntryResource(resources.ModelResource):
+    class Meta:
+        model = CommissionEntry
+        fields = (
+            "id",
+            "member__referral_code",
+            "cycle__period",
+            "commission_type",
+            "amount",
+            "calculation_base",
+            "rate",
+            "level",
+            "status",
+            "source_member__referral_code",
+            "created_at",
+        )
+        export_order = fields
 
 
 @admin.register(MonthlyCommissionCycle)
-class MonthlyCommissionCycleAdmin(admin.ModelAdmin):
+class MonthlyCommissionCycleAdmin(ModelAdmin):
 
     list_display = (
         "period",
@@ -91,7 +132,10 @@ class MonthlyCommissionCycleAdmin(admin.ModelAdmin):
         super().save_model(request, obj, form, change)
 
 @admin.register(MemberMonthlySnapshot)
-class MemberMonthlySnapshotAdmin(admin.ModelAdmin):
+class MemberMonthlySnapshotAdmin(ExportMixin, ModelAdmin):
+    resource_class = MemberMonthlySnapshotResource
+    export_form_class = SelectableFieldsExportForm
+    list_filter_submit = True
 
     # List page
     list_display = (
@@ -108,7 +152,7 @@ class MemberMonthlySnapshotAdmin(admin.ModelAdmin):
     list_filter = (
         "qualified",
         "cycle",
-        "created_at",
+        ("created_at", RangeDateTimeFilter),
     )
 
     search_fields = (
@@ -174,7 +218,10 @@ class MemberMonthlySnapshotAdmin(admin.ModelAdmin):
     )
 
 @admin.register(CommissionEntry)
-class CommissionEntryAdmin(admin.ModelAdmin):
+class CommissionEntryAdmin(ExportMixin, ModelAdmin):
+    resource_class = CommissionEntryResource
+    export_form_class = SelectableFieldsExportForm
+    list_filter_submit = True
 
     # List page
     list_display = (
@@ -192,7 +239,7 @@ class CommissionEntryAdmin(admin.ModelAdmin):
         "commission_type",
         "status",
         "cycle",
-        "created_at",
+        ("created_at", RangeDateTimeFilter),
     )
 
     search_fields = (
