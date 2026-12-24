@@ -1,5 +1,6 @@
 import calendar
 import copy
+import logging
 import re
 from datetime import date, datetime, time
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
@@ -29,6 +30,13 @@ DEFAULT_ELIGIBLE_ORDER_STATUSES = [
 from django.contrib.auth import get_user_model
 
 User = get_user_model()
+logger = logging.getLogger(__name__)
+
+
+def _clean_reason(reason: str | None) -> str:
+    if not reason:
+        return "-"
+    return " ".join(str(reason).split())[:120]
 
 
 
@@ -515,11 +523,20 @@ def approve_order_commissions(order: Order) -> int:
     if not commissions:
         return 0
 
-    return CommissionEntry.objects.filter(
+    updated_count = CommissionEntry.objects.filter(
         pk__in=[commission.pk for commission in commissions]
     ).update(
         status=CommissionEntry.Status.APPROVED
     )
+
+    logger.info(
+        "commission.order_approved order_id=%s cycle_id=%s count=%s",
+        order.pk,
+        cycle.pk,
+        updated_count,
+    )
+
+    return updated_count
 
 
 
@@ -561,6 +578,16 @@ def cancel_commission_entry(
     commission.status = CommissionEntry.Status.CANCELLED
 
     commission.save(update_fields=["status"])
+
+    logger.warning(
+        "commission.cancelled entry_id=%s member_id=%s cycle_id=%s "
+        "actor_id=%s reason=%r",
+        commission.pk,
+        commission.member_id,
+        commission.cycle_id,
+        getattr(actor, "pk", None),
+        _clean_reason(reason),
+    )
 
     return commission
 
@@ -693,6 +720,18 @@ def pay_commission_entry(
 
     commission.status = CommissionEntry.Status.PAID
     commission.save(update_fields=["status"])
+
+    logger.info(
+        "commission.paid entry_id=%s member_id=%s cycle_id=%s "
+        "type=%s amount=%s ledger_entry_id=%s actor_id=%s",
+        commission.pk,
+        commission.member_id,
+        commission.cycle_id,
+        commission.commission_type,
+        commission.amount,
+        getattr(ledger_entry, "pk", None),
+        getattr(actor, "pk", None),
+    )
 
     return commission, ledger_entry
 
@@ -1511,6 +1550,15 @@ def calculate_cycle_commissions(
     if dry_run:
         collected = collect_calculation_results(_run_phases(cycle, persist=False), cycle)
         collected["dry_run"] = True
+        logger.info(
+            "commission.cycle_calculated cycle_id=%s period=%s dry_run=True "
+            "results=%s total_amount=%s counts=%s",
+            cycle.pk,
+            cycle.period,
+            collected["total_results"],
+            collected["total_amount"],
+            collected["counts_by_type"],
+        )
         return collected
 
     with transaction.atomic():
@@ -1524,6 +1572,15 @@ def calculate_cycle_commissions(
             locked_cycle,
         )
         collected["dry_run"] = False
+        logger.info(
+            "commission.cycle_calculated cycle_id=%s period=%s dry_run=False "
+            "results=%s total_amount=%s counts=%s",
+            locked_cycle.pk,
+            locked_cycle.period,
+            collected["total_results"],
+            collected["total_amount"],
+            collected["counts_by_type"],
+        )
         return collected
 #endregion
 
@@ -1607,7 +1664,7 @@ def create_monthly_cycle(
         raise ValidationError(f"A commission cycle for period '{period}' already exists.")
 
     try:
-        return MonthlyCommissionCycle.objects.create(
+        cycle = MonthlyCommissionCycle.objects.create(
             period=period,
             status=MonthlyCommissionCycle.Status.PENDING,
             config_snapshot=frozen_config,
@@ -1615,6 +1672,15 @@ def create_monthly_cycle(
         )
     except IntegrityError:
         raise ValidationError(f"A commission cycle for period '{period}' already exists.")
+
+    logger.info(
+        "commission.cycle_created cycle_id=%s period=%s actor_id=%s",
+        cycle.pk,
+        cycle.period,
+        getattr(created_by, "pk", None),
+    )
+
+    return cycle
 
 
 def validate_cycle(
@@ -1683,6 +1749,13 @@ def start_cycle(
     locked_cycle.status = MonthlyCommissionCycle.Status.PROCESSING
     locked_cycle.started_at = timezone.now()
     locked_cycle.save(update_fields=update_fields)
+
+    logger.info(
+        "commission.cycle_started cycle_id=%s period=%s actor_id=%s",
+        locked_cycle.pk,
+        locked_cycle.period,
+        getattr(actor, "pk", None),
+    )
 
     return locked_cycle
 
@@ -1835,6 +1908,7 @@ def generate_member_snapshots(
     min_pbv = Decimal(str(min_pbv_raw))
 
     snapshots: list[MemberMonthlySnapshot] = []
+    created_count = 0
     for member in target_members:
         if member.pk in existing_map:
             snapshots.append(existing_map[member.pk])
@@ -1876,6 +1950,17 @@ def generate_member_snapshots(
         )
         existing_map[member.pk] = snapshot
         snapshots.append(snapshot)
+        created_count += 1
+
+    logger.info(
+        "commission.snapshots_generated cycle_id=%s period=%s "
+        "assigned_orders=%s total_snapshots=%s created_snapshots=%s",
+        locked_cycle.pk,
+        locked_cycle.period,
+        len(unassigned_ids),
+        len(snapshots),
+        created_count,
+    )
 
     return snapshots
 
@@ -1939,6 +2024,7 @@ def finalize_cycle(
             f"Only PROCESSING cycles can be finalized (current status: {locked_cycle.status})."
         )
 
+    paid_count = 0
     if post_commissions_to_wallet:
         approved_entries = list(
             CommissionEntry.objects
@@ -1951,6 +2037,7 @@ def finalize_cycle(
         )
         for entry in approved_entries:
             pay_commission_entry(commission=entry, actor=actor)
+            paid_count += 1
 
     # Sync live MemberProfile.current_rank only if no newer cycle is already COMPLETED.
     has_newer_completed_cycle = MonthlyCommissionCycle.objects.filter(
@@ -1958,6 +2045,7 @@ def finalize_cycle(
         period__gt=locked_cycle.period,
     ).exists()
 
+    rank_changes = 0
     if not has_newer_completed_cycle:
         snapshots = list(
             MemberMonthlySnapshot.objects
@@ -1984,6 +2072,7 @@ def finalize_cycle(
             if member.current_rank_id != new_rank_id:
                 member.current_rank = new_rank
                 member.save(update_fields=["current_rank", "updated_at"])
+                rank_changes += 1
                 from Notification.services import notify_rank_changed
                 notify_rank_changed(
                     member=member,
@@ -2011,6 +2100,7 @@ def finalize_cycle(
             pk__in=[row["member_id"] for row in cycle_totals]
         )
     }
+    notified_count = 0
     for row in cycle_totals:
         m = member_map.get(row["member_id"])
         if m is not None:
@@ -2020,6 +2110,19 @@ def finalize_cycle(
                 total_commission=row["total"] or Decimal("0"),
                 credited=post_commissions_to_wallet,
             )
+            notified_count += 1
+
+    logger.info(
+        "commission.cycle_finalized cycle_id=%s period=%s paid_entries=%s "
+        "rank_changes=%s members_notified=%s posted_to_wallet=%s actor_id=%s",
+        locked_cycle.pk,
+        locked_cycle.period,
+        paid_count,
+        rank_changes,
+        notified_count,
+        post_commissions_to_wallet,
+        getattr(actor, "pk", None),
+    )
 
     return locked_cycle
 
@@ -2064,6 +2167,16 @@ def fail_cycle(
         locked_cycle.started_at = now
     locked_cycle.config_snapshot = snapshot
     locked_cycle.save(update_fields=["status", "started_at", "config_snapshot"])
+
+    logger.error(
+        "commission.cycle_failed cycle_id=%s period=%s error_code=%s "
+        "error_message=%r actor_id=%s",
+        locked_cycle.pk,
+        locked_cycle.period,
+        error_record["error_code"],
+        _clean_reason(error_record["error_message"]),
+        getattr(actor, "pk", None),
+    )
 
     return locked_cycle
 
@@ -2142,6 +2255,16 @@ def retry_cycle(
             actor=actor,
             post_commissions_to_wallet=False,
         )
+
+    logger.warning(
+        "commission.cycle_retried cycle_id=%s period=%s step=%s "
+        "snapshots_count=%s actor_id=%s",
+        locked_cycle.pk,
+        locked_cycle.period,
+        step,
+        len(generated_snapshots),
+        getattr(actor, "pk", None),
+    )
 
     return {
         "cycle": locked_cycle,
