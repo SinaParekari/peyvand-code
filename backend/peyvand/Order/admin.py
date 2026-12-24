@@ -1,4 +1,6 @@
 
+import logging
+
 from django import forms
 from django.contrib import admin, messages
 from django.core.exceptions import ValidationError
@@ -24,6 +26,8 @@ from .services import (
     mark_order_shipped,
     settle_order_retail_profit,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class OrderAdminForm(forms.ModelForm):
@@ -303,6 +307,15 @@ class OrderAdmin(ExportMixin, ModelAdmin):
                 if tracking_changed:
                     updated.tracking_code = new_tracking_code
                     updated.save(update_fields=["tracking_code", "updated_at"])
+                logger.info(
+                    "order.admin_status_updated order_id=%s order_number=%s "
+                    "old_status=%s new_status=%s actor_id=%s",
+                    updated.pk,
+                    updated.order_number,
+                    old_status,
+                    new_status,
+                    getattr(request.user, "pk", None),
+                )
             else:
                 # Allow manual override to any Order.Status from Django admin.
                 with transaction.atomic():
@@ -365,6 +378,16 @@ class OrderAdmin(ExportMixin, ModelAdmin):
                             order=locked,
                             reason="تغییر وضعیت دستی توسط مدیر.",
                         )
+
+                    logger.warning(
+                        "order.admin_status_overridden order_id=%s order_number=%s "
+                        "old_status=%s new_status=%s actor_id=%s",
+                        locked.pk,
+                        locked.order_number,
+                        old_status,
+                        new_status,
+                        getattr(request.user, "pk", None),
+                    )
 
             # Keep obj synced with DB values set by the service layer.
             obj.refresh_from_db()

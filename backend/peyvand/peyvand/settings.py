@@ -11,6 +11,7 @@ https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 
 from pathlib import Path
+import sys
 import environ
 from datetime import timedelta
 from django.templatetags.static import static
@@ -406,6 +407,68 @@ UNFOLD = {
                 ],
             },
         ],
+    },
+}
+
+# Logging
+# Writes rotating file logs (logs/peyvand.log) and stdout by default for development.
+# In Docker (docker-compose.yml), LOG_TO_FILE defaults to False so Docker captures stdout logs.
+LOG_LEVEL = env("LOG_LEVEL", default="INFO").upper()
+LOG_TO_FILE = env.bool("LOG_TO_FILE", default=True)
+
+_log_handlers = {
+    "console": {
+        "class": "logging.StreamHandler",
+        "stream": sys.stdout,
+        "formatter": "standard",
+    },
+}
+_active_handlers = ["console"]
+
+if LOG_TO_FILE:
+    LOGS_DIR = BASE_DIR / "logs"
+    LOGS_DIR.mkdir(parents=True, exist_ok=True)
+    _log_handlers["file"] = {
+        "class": "logging.handlers.RotatingFileHandler",
+        "filename": str(LOGS_DIR / "peyvand.log"),
+        "maxBytes": 5 * 1024 * 1024,
+        "backupCount": 5,
+        "encoding": "utf-8",
+        "formatter": "standard",
+    }
+    _active_handlers.append("file")
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "standard": {
+            "format": "%(asctime)s | %(levelname)-8s | %(name)s | %(message)s",
+            "datefmt": "%Y-%m-%d %H:%M:%S",
+        },
+    },
+    "handlers": _log_handlers,
+    "loggers": {
+        "django": {
+            "handlers": _active_handlers,
+            "level": env("DJANGO_LOG_LEVEL", default="WARNING").upper(),
+            "propagate": False,
+        },
+        "django.request": {
+            "handlers": _active_handlers,
+            "level": "ERROR",
+            "propagate": False,
+        },
+        "Order": {
+            "handlers": _active_handlers,
+            "level": LOG_LEVEL,
+            "propagate": False,
+        },
+        "Notification": {
+            "handlers": _active_handlers,
+            "level": LOG_LEVEL,
+            "propagate": False,
+        },
     },
 }
 

@@ -36,6 +36,13 @@ services:
       ZIBAL_CALLBACK_URL: ${ZIBAL_CALLBACK_URL}
       ZIBAL_ORDER_CALLBACK_URL: ${ZIBAL_ORDER_CALLBACK_URL}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_TO_FILE: ${LOG_TO_FILE:-False}
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
     volumes:
       - django_static:/app/staticfiles
     ports:

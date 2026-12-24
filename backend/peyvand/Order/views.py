@@ -2,6 +2,7 @@ from urllib.parse import urlencode
 
 from django.conf import settings
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
 from django.db.models import Count
 from django.http import HttpResponseRedirect
 from drf_spectacular.utils import OpenApiParameter, extend_schema
@@ -23,7 +24,7 @@ from Order.serializers import (
     PublicOrderPayResponseSerializer,
     PublicOrderSerializer,
 )
-from Order.services import cancel_order, create_order
+from Order.services import cancel_order, create_order, submit_order
 from Payment.services import (
     confirm_payment,
     handle_payment_callback,
@@ -66,13 +67,18 @@ class OrderListAPIView(ListAPIView):
         data = serializer.validated_data
 
         try:
-            order = create_order(
-                member=request.user,
-                customer_contact=data["customer"],
-                items=data["items"],
-                payment_method=data["payment_method"],
-                actor=request.user,
-            )
+            with transaction.atomic():
+                order = create_order(
+                    member=request.user,
+                    customer_contact=data["customer"],
+                    items=data["items"],
+                    payment_method=data["payment_method"],
+                    actor=request.user,
+                )
+
+                if order.payment_method == Order.PaymentMethod.WALLET:
+                    submit_order(order=order, actor=request.user)
+                    order.refresh_from_db()
         except DjangoValidationError as exc:
             detail = (
                 exc.message_dict

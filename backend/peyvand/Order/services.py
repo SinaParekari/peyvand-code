@@ -2,6 +2,7 @@
 
 
 from decimal import Decimal
+import logging
 from django.utils import timezone
 import secrets
 
@@ -25,6 +26,7 @@ from django.contrib.auth import get_user_model
 from History.services import change_order_status
 
 User = get_user_model()
+logger = logging.getLogger(__name__)
 
 #✅
 @transaction.atomic
@@ -182,6 +184,21 @@ def create_order(
         new_status=Order.Status.PENDING,
         changed_by=actor,
         reason="Order created",
+    )
+
+    logger.info(
+        "order.created order_id=%s order_number=%s member_id=%s "
+        "payment_method=%s items=%s total_member=%s total_retail=%s "
+        "total_bv=%s actor_id=%s",
+        order.pk,
+        order.order_number,
+        order.member_id,
+        order.payment_method,
+        len(items),
+        order.total_member_price,
+        order.total_retail_price,
+        order.total_bv,
+        getattr(actor, "pk", None),
     )
 
     return order
@@ -385,6 +402,13 @@ def mark_order_processing(
     from Notification.services import notify_order_processing
     notify_order_processing(order=order)
 
+    logger.info(
+        "order.processing order_id=%s order_number=%s actor_id=%s",
+        order.pk,
+        order.order_number,
+        getattr(actor, "pk", None),
+    )
+
     return order
 
 
@@ -433,6 +457,14 @@ def mark_order_shipped(
     from Notification.services import notify_order_shipped
     notify_order_shipped(order=order)
 
+    logger.info(
+        "order.shipped order_id=%s order_number=%s tracking_code=%s actor_id=%s",
+        order.pk,
+        order.order_number,
+        order.tracking_code or "-",
+        getattr(actor, "pk", None),
+    )
+
     return order
 
 
@@ -477,6 +509,13 @@ def mark_order_delivered(
     from Notification.services import notify_order_delivered
     notify_order_delivered(order=order)
 
+    logger.info(
+        "order.delivered order_id=%s order_number=%s actor_id=%s",
+        order.pk,
+        order.order_number,
+        getattr(actor, "pk", None),
+    )
+
     return order
 
 @transaction.atomic
@@ -514,6 +553,15 @@ def cancel_order(
     from Notification.services import notify_order_cancelled
     notify_order_cancelled(order=order, reason=reason)
 
+    clean_reason = " ".join(reason.split())[:120]
+    logger.warning(
+        "order.cancelled order_id=%s order_number=%s actor_id=%s reason=%r",
+        order.pk,
+        order.order_number,
+        getattr(actor, "pk", None),
+        clean_reason,
+    )
+
     return order
 
 @transaction.atomic
@@ -539,6 +587,12 @@ def settle_order_retail_profit(
 
         profit_key = f"{LedgerEntry.SourceType.RETAIL_PROFIT}:{order.pk}:CREDIT"
         if LedgerEntry.objects.filter(idempotency_key=profit_key).exists():
+            logger.info(
+                "order.retail_profit_skipped order_id=%s order_number=%s "
+                "reason=already_settled",
+                order.pk,
+                order.order_number,
+            )
             return order
 
         wallet = get_member_wallet(
@@ -547,6 +601,13 @@ def settle_order_retail_profit(
         )
 
         if not wallet.is_active:
+            logger.warning(
+                "order.retail_profit_failed order_id=%s order_number=%s "
+                "member_id=%s reason=wallet_inactive",
+                order.pk,
+                order.order_number,
+                order.member_id,
+            )
             raise ValidationError("Member wallet is inactive.")
 
         credit_wallet(
@@ -560,6 +621,16 @@ def settle_order_retail_profit(
 
         from Notification.services import notify_retail_profit_credited
         notify_retail_profit_credited(order=order, amount=order.total_profit)
+
+        logger.info(
+            "order.retail_profit_settled order_id=%s order_number=%s "
+            "member_id=%s amount=%s actor_id=%s",
+            order.pk,
+            order.order_number,
+            order.member_id,
+            order.total_profit,
+            getattr(actor, "pk", None),
+        )
 
         return order
 
@@ -653,6 +724,17 @@ def submit_order(
             },
         )
 
+        logger.info(
+            "order.paid_wallet order_id=%s order_number=%s payment_id=%s "
+            "member_id=%s amount=%s actor_id=%s",
+            order.pk,
+            order.order_number,
+            payment.pk,
+            order.member_id,
+            order.total_member_price,
+            getattr(actor, "pk", None),
+        )
+
         return {
             "payment": payment,
             "payment_url": None,
@@ -672,6 +754,17 @@ def submit_order(
             gateway=gateway,
             payer=order.customer,
             return_url=return_url,
+        )
+
+        logger.info(
+            "order.payment_initiated order_id=%s order_number=%s gateway=%s "
+            "track_id=%s amount=%s actor_id=%s",
+            order.pk,
+            order.order_number,
+            gateway,
+            result.get("track_id"),
+            order.total_retail_price,
+            getattr(actor, "pk", None),
         )
 
         return result

@@ -9,6 +9,7 @@ __pycache__/
 # Django
 staticfiles/
 media/
+logs/
 
 # Virtual Environment
 venv/

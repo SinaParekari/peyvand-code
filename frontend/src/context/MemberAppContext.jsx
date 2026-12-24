@@ -425,11 +425,15 @@ export function MemberAppProvider({ children }) {
         items,
       });
       if (result.ok) {
-        await fetchOrders();
+        if (paymentMethod === 'WALLET') {
+          await Promise.all([fetchOrders(), fetchWallet()]);
+        } else {
+          await fetchOrders();
+        }
       }
       return result;
     },
-    [fetchOrders]
+    [fetchOrders, fetchWallet]
   );
 
   const cancelOrder = useCallback(

@@ -243,6 +243,12 @@ function translateDrfMessage(message) {
       'کیف پول شما در حال حاضر غیرفعال است.',
     'Wallet is inactive.':
       'کیف پول شما در حال حاضر غیرفعال است.',
+    'Member wallet is inactive.':
+      'کیف پول شما در حال حاضر غیرفعال است.',
+    'Member wallet does not exist.':
+      'کیف پول عضو یافت نشد.',
+    'Insufficient wallet balance.':
+      'موجودی کیف پول شما برای پرداخت قیمت عضو این سفارش کافی نیست.',
     'Could not initiate payment.':
       'امکان ایجاد درخواست پرداخت در درگاه زیبال وجود ندارد.',
     'Payment status is being checked.':

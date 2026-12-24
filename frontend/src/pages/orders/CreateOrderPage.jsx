@@ -223,9 +223,14 @@ export default function CreateOrderPage() {
       }
 
       setSubmittedOrder(result.order);
+      const paidWithWallet = result.order?.status === 'PAID';
       showToast({
-        title: 'سفارش با موفقیت ثبت شد',
-        description: `شماره سفارش ${result.order?.orderNumber} ایجاد شد و در وضعیت انتظار تایید پرداخت قرار گرفت.`,
+        title: paidWithWallet
+          ? 'سفارش ثبت و از کیف پول پرداخت شد'
+          : 'سفارش با موفقیت ثبت شد',
+        description: paidWithWallet
+          ? `شماره سفارش ${result.order?.orderNumber} ثبت شد، قیمت عضو از کیف پول کسر گردید و وضعیت سفارش «پرداخت‌شده» است.`
+          : `شماره سفارش ${result.order?.orderNumber} ایجاد شد و در وضعیت انتظار تایید پرداخت قرار گرفت.`,
         type: 'success',
       });
     } finally {
@@ -257,7 +262,9 @@ export default function CreateOrderPage() {
           <p className="mt-2 text-sm text-[#64748B] max-w-lg mx-auto leading-relaxed">
             {isLink
               ? 'سفارش در وضعیت «در انتظار پرداخت مشتری» ایجاد شد. لینک پرداخت زیر را برای مشتری ارسال کنید تا پرداخت مبلغ خرده‌فروشی مستقیماً به شرکت انجام شود.'
-              : 'سفارش شما با روش پرداخت از کیف پول ثبت شد و جهت بررسی و کسر قیمت عضو به سرور Django ارسال می‌گردد. (تایید نهایی پرداخت صرفاً توسط سرور انجام می‌شود.)'}
+              : submittedOrder.status === 'PAID'
+                ? 'مبلغ قیمت عضو با موفقیت از موجودی کیف پول شما کسر شد و سفارش در وضعیت «پرداخت‌شده» قرار گرفت.'
+                : 'سفارش شما با روش پرداخت از کیف پول ثبت شد و در انتظار تایید پرداخت قرار دارد.'}
           </p>
 
           {isLink && submittedOrder.paymentLink && (
