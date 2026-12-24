@@ -474,6 +474,11 @@ LOGGING = {
             "level": LOG_LEVEL,
             "propagate": False,
         },
+        "Member": {
+            "handlers": _active_handlers,
+            "level": LOG_LEVEL,
+            "propagate": False,
+        },
         "Notification": {
             "handlers": _active_handlers,
             "level": LOG_LEVEL,

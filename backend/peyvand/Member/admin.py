@@ -3,6 +3,8 @@
 
 
 
+import logging
+
 from django.contrib import admin
 from import_export import resources
 from import_export.admin import ExportMixin
@@ -11,6 +13,14 @@ from unfold.contrib.filters.admin import RangeDateTimeFilter
 from unfold.contrib.import_export.forms import SelectableFieldsExportForm
 
 from .models import MemberProfile
+
+logger = logging.getLogger(__name__)
+TRACKED_ADMIN_FIELDS = (
+    "approval_status",
+    "membership_status",
+    "sponsor",
+    "current_rank",
+)
 
 
 class MemberProfileResource(resources.ModelResource):
@@ -121,3 +131,18 @@ class MemberProfileAdmin(ExportMixin, ModelAdmin):
         "created_at",
         "updated_at",
     )
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        if change:
+            changed = [f for f in TRACKED_ADMIN_FIELDS if f in form.changed_data]
+            if changed:
+                logger.info(
+                    "member.admin_updated member_id=%s approval_status=%s "
+                    "membership_status=%s changed_fields=%s actor_id=%s",
+                    obj.pk,
+                    obj.approval_status,
+                    obj.membership_status,
+                    ",".join(changed),
+                    getattr(request.user, "pk", None),
+                )

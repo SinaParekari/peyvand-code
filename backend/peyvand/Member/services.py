@@ -1,4 +1,5 @@
 
+import logging
 import secrets
 import string
 from datetime import date
@@ -13,6 +14,13 @@ from Wallet.services import create_wallet
 from .models import MemberProfile, SponsorChangeLog
 
 User = get_user_model()
+logger = logging.getLogger(__name__)
+
+
+def _clean_reason(reason: str | None) -> str:
+    if not reason:
+        return "-"
+    return " ".join(str(reason).split())[:120]
 
 MAX_TREE_DEPTH = 10
 REFERRAL_CODE_LENGTH = 10
@@ -275,6 +283,17 @@ def create_member(
         from Notification.services import notify_direct_referral_joined
         notify_direct_referral_joined(sponsor=sponsor, new_member=member)
 
+    logger.info(
+        "member.created member_id=%s user_id=%s referral_code=%s "
+        "sponsor_id=%s tree_depth=%s wallet_id=%s",
+        member.pk,
+        user.pk,
+        member.referral_code,
+        member.sponsor_id,
+        member.tree_depth,
+        wallet.pk,
+    )
+
     return member
 
 @transaction.atomic
@@ -420,6 +439,19 @@ def change_sponsor(
         new_sponsor=new_sponsor,
     )
 
+    logger.warning(
+        "member.sponsor_changed member_id=%s old_sponsor_id=%s new_sponsor_id=%s "
+        "moved_nodes=%s old_depth=%s new_depth=%s actor_id=%s reason=%r",
+        member.pk,
+        old_sponsor.pk if old_sponsor else None,
+        new_sponsor.pk if new_sponsor else None,
+        len(descendants),
+        old_depth,
+        new_base_depth,
+        getattr(actor, "pk", None),
+        _clean_reason(reason),
+    )
+
     return log
 
 @transaction.atomic
@@ -472,6 +504,13 @@ def activate_member(
     from Notification.services import notify_member_activated
     notify_member_activated(member=member)
 
+    logger.info(
+        "member.activated member_id=%s actor_id=%s reason=%r",
+        member.pk,
+        getattr(actor, "pk", None),
+        _clean_reason(reason),
+    )
+
     return member
 
 
@@ -516,6 +555,13 @@ def deactivate_member(
 
     from Notification.services import notify_member_deactivated
     notify_member_deactivated(member=member, reason=reason)
+
+    logger.warning(
+        "member.deactivated member_id=%s actor_id=%s reason=%r",
+        member.pk,
+        getattr(actor, "pk", None),
+        _clean_reason(reason),
+    )
 
     return member
 
@@ -650,6 +696,11 @@ def get_upline_chain(
 
     while current_id is not None and level <= max_depth:
         if current_id in visited:
+            logger.error(
+                "member.tree_cycle_detected member_id=%s current_id=%s",
+                member.pk,
+                current_id,
+            )
             raise ValidationError(
                 "A cycle was detected in the member's upline hierarchy."
             )
@@ -661,6 +712,11 @@ def get_upline_chain(
                 .get(pk=current_id)
             )
         except MemberProfile.DoesNotExist:
+            logger.error(
+                "member.broken_sponsor_ref member_id=%s missing_sponsor_id=%s",
+                member.pk,
+                current_id,
+            )
             raise ValidationError(
                 f"Broken sponsor reference detected: MemberProfile #{current_id} not found."
             )
@@ -817,6 +873,12 @@ def validate_network_tree(
 
         expected_path = "/" + "/".join(str(pk) for pk in reversed(expected_ids)) + "/"
         if member.tree_path != expected_path:
+            logger.error(
+                "member.tree_path_mismatch member_id=%s stored_path=%s expected_path=%s",
+                member.pk,
+                member.tree_path,
+                expected_path,
+            )
             raise ValidationError(
                 f"Member #{member.pk} tree_path '{member.tree_path}' "
                 f"does not match sponsor chain '{expected_path}'."
