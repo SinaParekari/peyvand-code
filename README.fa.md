@@ -1,7 +1,5 @@
 [English](backend/peyvand/README.md) | [فارسی](README.fa.md)
 
-[English](backend/peyvand/README.md) | [فارسی](README.fa.md)
-
 # PEYVAND
 
 ### پیوند انسان‌ها، ساخت شبکه‌ها
