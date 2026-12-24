@@ -436,10 +436,10 @@ UNFOLD = {
 }
 
 # Logging
-# Writes rotating file logs (logs/peyvand.log) and stdout by default for development.
-# In Docker (docker-compose.yml), LOG_TO_FILE defaults to False so Docker captures stdout logs.
+# Writes to stdout by default so Docker captures all logs cleanly.
+# Set LOG_TO_FILE=True in .env if you want rotating local file logs (logs/peyvand.log).
 LOG_LEVEL = env("LOG_LEVEL", default="INFO").upper()
-LOG_TO_FILE = env.bool("LOG_TO_FILE", default=True)
+LOG_TO_FILE = env.bool("LOG_TO_FILE", default=False)
 
 _log_handlers = {
     "console": {
