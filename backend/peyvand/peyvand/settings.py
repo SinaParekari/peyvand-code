@@ -13,7 +13,9 @@ https://docs.djangoproject.com/en/6.1/ref/settings/
 from pathlib import Path
 import environ
 from datetime import timedelta
+from django.templatetags.static import static
 from django.urls import reverse_lazy
+from .admin_i18n import tr_lazy
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -71,6 +73,7 @@ MIDDLEWARE = [
     "corsheaders.middleware.CorsMiddleware",  # first in the list
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
+    'django.middleware.locale.LocaleMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
@@ -209,9 +212,14 @@ FRONTEND_URL = env(
 # Internationalization
 # https://docs.djangoproject.com/en/6.1/topics/i18n/
 
-LANGUAGE_CODE = 'en-us'
+LANGUAGE_CODE = 'fa'
 
-TIME_ZONE = 'UTC'
+LANGUAGES = [
+    ('fa', 'فارسی'),
+    ('en', 'English'),
+]
+
+TIME_ZONE = 'Asia/Tehran'
 
 USE_I18N = True
 
@@ -222,17 +230,22 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/6.1/howto/static-files/
 
 STATIC_URL = 'static/'
+STATICFILES_DIRS = [BASE_DIR / "static"]
 STATIC_ROOT = BASE_DIR / "staticfiles"
 
 
 IMPORT_EXPORT_USE_TRANSACTIONS = True
 
 UNFOLD = {
-    "SITE_TITLE": "PEYVAND Admin",
-    "SITE_HEADER": "PEYVAND",
-    "SITE_SUBHEADER": "MLM & Network Operations",
+    "SITE_TITLE": tr_lazy("پنل مدیریت پیوند", "PEYVAND Admin"),
+    "SITE_HEADER": tr_lazy("پیوند", "PEYVAND"),
+    "SITE_SUBHEADER": tr_lazy("مدیریت فروش و عملیات شبکه", "MLM & Network Operations"),
     "SHOW_HISTORY": True,
     "SHOW_VIEW_ON_SITE": False,
+    "SHOW_LANGUAGES": True,
+    "STYLES": [
+        lambda request: static("admin/persian_rtl.css"),
+    ],
     "DASHBOARD_CALLBACK": "peyvand.admin_dashboard.dashboard_callback",
     "COLORS": {
         "primary": {
@@ -254,133 +267,133 @@ UNFOLD = {
         "show_all_applications": False,
         "navigation": [
             {
-                "title": "Overview",
+                "title": tr_lazy("نمای کلی", "Overview"),
                 "items": [
                     {
-                        "title": "Dashboard",
+                        "title": tr_lazy("داشبورد", "Dashboard"),
                         "icon": "dashboard",
                         "link": reverse_lazy("admin:index"),
                     },
                 ],
             },
             {
-                "title": "Operations",
+                "title": tr_lazy("عملیات", "Operations"),
                 "separator": True,
                 "items": [
                     {
-                        "title": "Orders",
+                        "title": tr_lazy("سفارش‌ها", "Orders"),
                         "icon": "shopping_bag",
                         "link": reverse_lazy("admin:Order_order_changelist"),
                         "badge": "peyvand.admin_dashboard.awaiting_orders_badge",
                     },
                     {
-                        "title": "Order Items",
+                        "title": tr_lazy("اقلام سفارش", "Order Items"),
                         "icon": "inventory_2",
                         "link": reverse_lazy("admin:Order_orderitem_changelist"),
                     },
                     {
-                        "title": "Order Status History",
+                        "title": tr_lazy("تاریخچه وضعیت سفارش", "Order Status History"),
                         "icon": "history",
                         "link": reverse_lazy("admin:History_orderstatushistory_changelist"),
                     },
                     {
-                        "title": "Customers",
+                        "title": tr_lazy("مشتریان", "Customers"),
                         "icon": "contacts",
                         "link": reverse_lazy("admin:CustomerContact_customercontact_changelist"),
                     },
                 ],
             },
             {
-                "title": "Network & Catalog",
+                "title": tr_lazy("شبکه و محصولات", "Network & Catalog"),
                 "separator": True,
                 "items": [
                     {
-                        "title": "Members",
+                        "title": tr_lazy("اعضا", "Members"),
                         "icon": "hub",
                         "link": reverse_lazy("admin:Member_memberprofile_changelist"),
                         "badge": "peyvand.admin_dashboard.pending_members_badge",
                     },
                     {
-                        "title": "Products",
+                        "title": tr_lazy("محصولات", "Products"),
                         "icon": "storefront",
                         "link": reverse_lazy("admin:Product_product_changelist"),
                     },
                 ],
             },
             {
-                "title": "Finance",
+                "title": tr_lazy("مالی", "Finance"),
                 "separator": True,
                 "items": [
                     {
-                        "title": "Payout Requests",
+                        "title": tr_lazy("درخواست‌های برداشت", "Payout Requests"),
                         "icon": "payments",
                         "link": reverse_lazy("admin:Payment_payoutrequest_changelist"),
                         "badge": "peyvand.admin_dashboard.pending_payouts_badge",
                     },
                     {
-                        "title": "Payments",
+                        "title": tr_lazy("پرداخت‌ها", "Payments"),
                         "icon": "credit_card",
                         "link": reverse_lazy("admin:Payment_payment_changelist"),
                     },
                     {
-                        "title": "Wallets",
+                        "title": tr_lazy("کیف پول‌ها", "Wallets"),
                         "icon": "account_balance_wallet",
                         "link": reverse_lazy("admin:Wallet_wallet_changelist"),
                     },
                     {
-                        "title": "Wallet Top-Ups",
+                        "title": tr_lazy("شارژ کیف پول", "Wallet Top-Ups"),
                         "icon": "add_card",
                         "link": reverse_lazy("admin:Wallet_wallettopup_changelist"),
                     },
                     {
-                        "title": "Ledger Entries",
+                        "title": tr_lazy("دفتر کل تراکنش‌ها", "Ledger Entries"),
                         "icon": "receipt_long",
                         "link": reverse_lazy("admin:Wallet_ledgerentry_changelist"),
                     },
                 ],
             },
             {
-                "title": "Commissions",
+                "title": tr_lazy("پورسانت‌ها", "Commissions"),
                 "separator": True,
                 "items": [
                     {
-                        "title": "Monthly Cycles",
+                        "title": tr_lazy("دوره‌های ماهانه", "Monthly Cycles"),
                         "icon": "calendar_month",
                         "link": reverse_lazy("admin:Commission_monthlycommissioncycle_changelist"),
                     },
                     {
-                        "title": "Member Snapshots",
+                        "title": tr_lazy("اسنپ‌شات اعضا", "Member Snapshots"),
                         "icon": "analytics",
                         "link": reverse_lazy("admin:Commission_membermonthlysnapshot_changelist"),
                     },
                     {
-                        "title": "Commission Entries",
+                        "title": tr_lazy("رکوردهای پورسانت", "Commission Entries"),
                         "icon": "percent",
                         "link": reverse_lazy("admin:Commission_commissionentry_changelist"),
                     },
                 ],
             },
             {
-                "title": "Configuration & Access",
+                "title": tr_lazy("تنظیمات و دسترسی", "Configuration & Access"),
                 "separator": True,
                 "items": [
                     {
-                        "title": "MLM System Config",
+                        "title": tr_lazy("تنظیمات سیستم MLM", "MLM System Config"),
                         "icon": "tune",
                         "link": reverse_lazy("admin:MLMConfig_mlmsystemconfig_changelist"),
                     },
                     {
-                        "title": "Rank Tiers",
+                        "title": tr_lazy("سطوح رتبه", "Rank Tiers"),
                         "icon": "military_tech",
                         "link": reverse_lazy("admin:MLMConfig_ranktierconfig_changelist"),
                     },
                     {
-                        "title": "Users",
+                        "title": tr_lazy("کاربران", "Users"),
                         "icon": "group",
                         "link": reverse_lazy("admin:user_user_changelist"),
                     },
                     {
-                        "title": "Groups",
+                        "title": tr_lazy("گروه‌ها", "Groups"),
                         "icon": "admin_panel_settings",
                         "link": reverse_lazy("admin:auth_group_changelist"),
                     },

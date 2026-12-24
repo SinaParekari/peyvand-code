@@ -3,6 +3,8 @@ from decimal import Decimal
 from django.db.models import Sum
 from django.urls import reverse_lazy
 
+from .admin_i18n import tr
+
 
 def _safe_int(value) -> int:
     return int(value or 0)
@@ -83,36 +85,61 @@ def dashboard_callback(request, context):
         {
             "kpi_cards": [
                 {
-                    "title": "Active Members",
+                    "title": tr("اعضای فعال", "Active Members"),
                     "value": f"{_safe_int(approved_members):,}",
-                    "subtitle": f"{pending_members} pending approval",
+                    "subtitle": tr(
+                        f"{pending_members} در انتظار تایید",
+                        f"{pending_members} pending approval",
+                    ),
                     "url": reverse_lazy("admin:Member_memberprofile_changelist"),
                 },
                 {
-                    "title": "Orders To Fulfill",
+                    "title": tr("سفارش‌های نیازمند پردازش", "Orders To Fulfill"),
                     "value": f"{_safe_int(orders_to_fulfill):,}",
-                    "subtitle": f"{delivered_orders:,} delivered total",
+                    "subtitle": tr(
+                        f"{delivered_orders:,} سفارش تحویل‌شده",
+                        f"{delivered_orders:,} delivered total",
+                    ),
                     "url": reverse_lazy("admin:Order_order_changelist"),
                 },
                 {
-                    "title": "Pending Payouts",
+                    "title": tr("برداشت‌های در انتظار", "Pending Payouts"),
                     "value": f"{_safe_int(pending_payout_count):,}",
-                    "subtitle": f"{_format_money(pending_payout_total)} Toman",
+                    "subtitle": tr(
+                        f"{_format_money(pending_payout_total)} تومان",
+                        f"{_format_money(pending_payout_total)} Toman",
+                    ),
                     "url": reverse_lazy("admin:Payment_payoutrequest_changelist"),
                 },
                 {
-                    "title": "Active Wallet Balance",
+                    "title": tr("مجموع موجودی کیف پول‌ها", "Active Wallet Balance"),
                     "value": f"{_format_money(wallet_total)}",
                     "subtitle": (
-                        f"Cycle {latest_cycle.period} · {latest_cycle.status}"
+                        tr(
+                            f"دوره {latest_cycle.period} · {latest_cycle.status}",
+                            f"Cycle {latest_cycle.period} · {latest_cycle.status}",
+                        )
                         if latest_cycle
-                        else "No commission cycle yet"
+                        else tr("هنوز دوره‌ای ثبت نشده", "No commission cycle yet")
                     ),
                     "url": reverse_lazy("admin:Wallet_wallet_changelist"),
                 },
             ],
             "recent_orders": recent_orders,
             "recent_payouts": recent_payouts,
+            "admin_labels": {
+                "recent_orders": tr("سفارش‌های اخیر", "Recent Orders"),
+                "pending_payouts": tr("درخواست‌های برداشت در انتظار", "Pending Payout Requests"),
+                "view_all": tr("مشاهده همه", "View all"),
+                "order": tr("سفارش", "Order"),
+                "member": tr("عضو", "Member"),
+                "status": tr("وضعیت", "Status"),
+                "amount": tr("مبلغ", "Amount"),
+                "id": tr("شناسه", "ID"),
+                "iban": tr("شماره شبا", "IBAN"),
+                "no_orders": tr("هنوز سفارشی ثبت نشده است.", "No orders yet."),
+                "no_payouts": tr("درخواست برداشت معلقی وجود ندارد.", "No pending payout requests."),
+            },
         }
     )
     return context

@@ -1,0 +1,50 @@
+/* Persian RTL enhancements for Peyvand Django Admin (Unfold) */
+@import url("https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700&display=swap");
+
+html[lang^="fa"],
+html[dir="rtl"] {
+    font-family: "Vazirmatn", system-ui, -apple-system, sans-serif;
+    letter-spacing: 0;
+}
+
+html[lang^="fa"] body,
+html[dir="rtl"] body {
+    font-family: "Vazirmatn", system-ui, -apple-system, sans-serif;
+    line-height: 1.6;
+}
+
+html[lang^="fa"] h1,
+html[lang^="fa"] h2,
+html[lang^="fa"] h3,
+html[lang^="fa"] h4,
+html[dir="rtl"] h1,
+html[dir="rtl"] h2,
+html[dir="rtl"] h3,
+html[dir="rtl"] h4,
+html[dir="rtl"] [class*="tracking-"] {
+    letter-spacing: 0 !important;
+}
+
+/* Never apply Vazirmatn to Material Symbols icons */
+.material-symbols-outlined {
+    font-family: "Material Symbols Outlined" !important;
+    letter-spacing: normal !important;
+}
+
+/* Keep tabular numerals crisp */
+html[lang^="fa"] td,
+html[dir="rtl"] td {
+    font-variant-numeric: tabular-nums;
+}
+
+/* Prevent LTR codes/phones/IBANs from flipping inside RTL cells */
+html[dir="rtl"] input[name*="phone"],
+html[dir="rtl"] input[name*="iban"],
+html[dir="rtl"] input[name*="referral_code"],
+html[dir="rtl"] input[name*="sku"],
+html[dir="rtl"] input[name*="tracking_code"],
+html[dir="rtl"] input[type="email"],
+html[dir="rtl"] input[type="url"] {
+    direction: ltr;
+    text-align: left;
+}
