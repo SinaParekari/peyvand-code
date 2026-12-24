@@ -404,6 +404,12 @@ UNFOLD = {
                         "icon": "notifications",
                         "link": reverse_lazy("admin:Notification_notification_changelist"),
                     },
+                    {
+                        "title": tr_lazy("ابزارهای عملیاتی", "Operational Tools"),
+                        "icon": "terminal",
+                        "link": reverse_lazy("admin-tools"),
+                        "permission": "peyvand.admin_tools.can_access_admin_tools",
+                    },
                 ],
             },
         ],
@@ -480,6 +486,11 @@ LOGGING = {
             "propagate": False,
         },
         "Commission": {
+            "handlers": _active_handlers,
+            "level": LOG_LEVEL,
+            "propagate": False,
+        },
+        "peyvand.admin_tools": {
             "handlers": _active_handlers,
             "level": LOG_LEVEL,
             "propagate": False,

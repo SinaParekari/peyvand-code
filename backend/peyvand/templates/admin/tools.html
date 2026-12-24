@@ -1,0 +1,212 @@
+{% extends 'admin/base.html' %}
+
+{% load i18n %}
+
+{% block title %}{{ labels.page_title }} | {{ site_title|default:_('Django site admin') }}{% endblock %}
+
+{% block branding %}
+    {% include "unfold/helpers/site_branding.html" %}
+{% endblock %}
+
+{% block content %}
+<div class="flex flex-col gap-6">
+    <div>
+        <h1 class="text-xl font-semibold text-font-important-light dark:text-font-important-dark">{{ labels.page_title }}</h1>
+        <p class="mt-1 text-xs text-base-500 dark:text-base-400">{{ labels.page_subtitle }}</p>
+    </div>
+
+    <!-- Summary Strip -->
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div class="rounded-default border border-base-200 bg-white p-4 dark:border-base-800 dark:bg-base-900">
+            <p class="text-xs font-medium text-base-500 dark:text-base-400">{{ labels.latest_cycle }}</p>
+            <p class="mt-1.5 text-lg font-semibold text-font-important-light dark:text-font-important-dark" dir="ltr" style="text-align: start;">
+                {% if latest_cycle %}{{ latest_cycle.period }} ({{ latest_cycle.status }}){% else %}{{ labels.none }}{% endif %}
+            </p>
+        </div>
+        <div class="rounded-default border border-base-200 bg-white p-4 dark:border-base-800 dark:bg-base-900">
+            <p class="text-xs font-medium text-base-500 dark:text-base-400">{{ labels.pending_cycles }}</p>
+            <p class="mt-1.5 text-lg font-semibold text-font-important-light dark:text-font-important-dark" dir="ltr" style="text-align: start;">{{ open_cycles_count }}</p>
+        </div>
+        <div class="rounded-default border border-base-200 bg-white p-4 dark:border-base-800 dark:bg-base-900">
+            <p class="text-xs font-medium text-base-500 dark:text-base-400">{{ labels.pending_payments_24h }}</p>
+            <p class="mt-1.5 text-lg font-semibold text-font-important-light dark:text-font-important-dark" dir="ltr" style="text-align: start;">{{ pending_payments_24h }}</p>
+        </div>
+    </div>
+
+    <!-- Command Output Banner -->
+    {% if command_result %}
+    <div class="rounded-default border {% if command_result.ok %}border-emerald-300 bg-emerald-50/70 dark:border-emerald-800 dark:bg-emerald-950/40{% else %}border-red-300 bg-red-50/70 dark:border-red-800 dark:bg-red-950/40{% endif %} p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-sm font-semibold {% if command_result.ok %}text-emerald-800 dark:text-emerald-300{% else %}text-red-800 dark:text-red-300{% endif %}">
+                {% if command_result.ok %}{{ labels.output_title_ok }}{% else %}{{ labels.output_title_err }}{% endif %}
+            </h2>
+            <code class="rounded bg-white/80 px-2 py-1 text-[11px] font-mono text-base-700 dark:bg-base-900 dark:text-base-300" dir="ltr">{{ command_result.preview }}</code>
+        </div>
+        {% if command_result.stdout %}
+        <pre dir="ltr" class="mt-3 max-h-96 overflow-auto rounded-default border border-base-200 bg-base-950 p-4 text-xs leading-relaxed text-base-100 dark:border-base-800" style="text-align: left; white-space: pre-wrap;">{{ command_result.stdout }}</pre>
+        {% endif %}
+        {% if command_result.stderr %}
+        <pre dir="ltr" class="mt-3 max-h-64 overflow-auto rounded-default border border-red-300 bg-red-950/90 p-4 text-xs leading-relaxed text-red-100 dark:border-red-800" style="text-align: left; white-space: pre-wrap;">{{ command_result.stderr }}</pre>
+        {% endif %}
+        {% if not command_result.stdout and not command_result.stderr %}
+        <p class="mt-2 text-xs text-base-600 dark:text-base-400">{{ labels.no_output }}</p>
+        {% endif %}
+    </div>
+    {% endif %}
+
+    <!-- Command Forms -->
+    <div class="grid grid-cols-1 xl:grid-cols-2 gap-5">
+        <!-- Monthly Commission Cycle -->
+        <div class="rounded-default border border-base-200 bg-white dark:border-base-800 dark:bg-base-900 overflow-hidden">
+            <div class="border-b border-base-200 px-5 py-4 dark:border-base-800">
+                <h2 class="text-sm font-semibold text-font-important-light dark:text-font-important-dark">{{ labels.cycle_card_title }}</h2>
+                <p class="mt-1 text-xs text-base-500 dark:text-base-400">{{ labels.cycle_card_desc }}</p>
+            </div>
+            <form method="post" class="p-5 flex flex-col gap-4" onsubmit="return confirmWalletPost(this);">
+                {% csrf_token %}
+                <input type="hidden" name="command" value="commission_cycle" />
+
+                {% if cycle_form.non_field_errors %}
+                <div class="rounded-default border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300">
+                    {{ cycle_form.non_field_errors }}
+                </div>
+                {% endif %}
+
+                {% for field in cycle_form %}
+                {% if field.field.widget.input_type == 'checkbox' %}
+                <label class="flex items-start gap-2.5 text-xs text-base-700 dark:text-base-300 cursor-pointer">
+                    {{ field }}
+                    <span>{{ field.label }}</span>
+                </label>
+                {% else %}
+                <div class="flex flex-col gap-1.5">
+                    <label for="{{ field.id_for_label }}" class="text-xs font-medium text-base-700 dark:text-base-300">{{ field.label }}</label>
+                    <div class="peyvand-tool-input">{{ field }}</div>
+                    {% if field.help_text %}
+                    <p class="text-[11px] text-base-500 dark:text-base-400">{{ field.help_text }}</p>
+                    {% endif %}
+                </div>
+                {% endif %}
+                {% if field.errors %}
+                <p class="text-[11px] text-red-600 dark:text-red-400">{{ field.errors|striptags }}</p>
+                {% endif %}
+                {% endfor %}
+
+                <div class="pt-2">
+                    <button type="submit" class="inline-flex items-center justify-center rounded-default bg-primary-600 px-4 py-2 text-xs font-medium text-white hover:bg-primary-700 transition-colors cursor-pointer">
+                        {{ labels.run_cycle_btn }}
+                    </button>
+                </div>
+            </form>
+        </div>
+
+        <!-- Reconcile Pending Payments -->
+        <div class="rounded-default border border-base-200 bg-white dark:border-base-800 dark:bg-base-900 overflow-hidden">
+            <div class="border-b border-base-200 px-5 py-4 dark:border-base-800">
+                <h2 class="text-sm font-semibold text-font-important-light dark:text-font-important-dark">{{ labels.reconcile_card_title }}</h2>
+                <p class="mt-1 text-xs text-base-500 dark:text-base-400">{{ labels.reconcile_card_desc }}</p>
+            </div>
+            <form method="post" class="p-5 flex flex-col gap-4">
+                {% csrf_token %}
+                <input type="hidden" name="command" value="reconcile_payments" />
+
+                {% if reconcile_form.non_field_errors %}
+                <div class="rounded-default border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300">
+                    {{ reconcile_form.non_field_errors }}
+                </div>
+                {% endif %}
+
+                {% for field in reconcile_form %}
+                {% if field.field.widget.input_type == 'checkbox' %}
+                <label class="flex items-start gap-2.5 text-xs text-base-700 dark:text-base-300 cursor-pointer">
+                    {{ field }}
+                    <span>{{ field.label }}</span>
+                </label>
+                {% else %}
+                <div class="flex flex-col gap-1.5">
+                    <label for="{{ field.id_for_label }}" class="text-xs font-medium text-base-700 dark:text-base-300">{{ field.label }}</label>
+                    <div class="peyvand-tool-input">{{ field }}</div>
+                </div>
+                {% endif %}
+                {% if field.errors %}
+                <p class="text-[11px] text-red-600 dark:text-red-400">{{ field.errors|striptags }}</p>
+                {% endif %}
+                {% endfor %}
+
+                <div class="pt-2">
+                    <button type="submit" class="inline-flex items-center justify-center rounded-default bg-primary-600 px-4 py-2 text-xs font-medium text-white hover:bg-primary-700 transition-colors cursor-pointer">
+                        {{ labels.run_reconcile_btn }}
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Recent Cycles Table -->
+    {% if recent_cycles %}
+    <div class="rounded-default border border-base-200 bg-white overflow-hidden dark:border-base-800 dark:bg-base-900">
+        <div class="flex items-center justify-between border-b border-base-200 px-5 py-3.5 dark:border-base-800">
+            <h2 class="text-sm font-semibold text-font-important-light dark:text-font-important-dark">{{ labels.recent_cycles_title }}</h2>
+            <a href="{% url 'admin:Commission_monthlycommissioncycle_changelist' %}" class="text-xs font-medium text-primary-600 hover:underline dark:text-primary-400">{{ labels.view_cycles }}</a>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full text-start text-xs">
+                <thead class="border-b border-base-200 bg-base-50 text-base-500 dark:border-base-800 dark:bg-base-950/40 dark:text-base-400">
+                    <tr>
+                        <th class="px-4 py-2.5 text-start font-medium">#</th>
+                        <th class="px-4 py-2.5 text-start font-medium">{{ labels.period }}</th>
+                        <th class="px-4 py-2.5 text-start font-medium">{{ labels.status }}</th>
+                        <th class="px-4 py-2.5 text-start font-medium">{{ labels.started_at }}</th>
+                        <th class="px-4 py-2.5 text-start font-medium">{{ labels.completed_at }}</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-base-200 dark:divide-base-800">
+                    {% for c in recent_cycles %}
+                    <tr class="hover:bg-base-50 dark:hover:bg-base-800/40">
+                        <td class="px-4 py-2.5 whitespace-nowrap">
+                            <a href="{% url 'admin:Commission_monthlycommissioncycle_change' c.pk %}" class="text-primary-600 hover:underline dark:text-primary-400"><bdi dir="ltr">#{{ c.pk }}</bdi></a>
+                        </td>
+                        <td class="px-4 py-2.5 font-medium whitespace-nowrap"><bdi dir="ltr">{{ c.period }}</bdi></td>
+                        <td class="px-4 py-2.5 whitespace-nowrap">
+                            <span class="inline-flex rounded px-2 py-0.5 font-medium bg-base-100 text-base-700 dark:bg-base-800 dark:text-base-300">{{ c.status }}</span>
+                        </td>
+                        <td class="px-4 py-2.5 text-base-500 dark:text-base-400 whitespace-nowrap"><bdi dir="ltr">{{ c.started_at|date:"Y-m-d H:i"|default:"—" }}</bdi></td>
+                        <td class="px-4 py-2.5 text-base-500 dark:text-base-400 whitespace-nowrap"><bdi dir="ltr">{{ c.completed_at|date:"Y-m-d H:i"|default:"—" }}</bdi></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% endif %}
+</div>
+
+<style>
+.peyvand-tool-input input,
+.peyvand-tool-input select {
+    width: 100%;
+    border-radius: 6px;
+    border: 1px solid rgb(209 213 219);
+    background: transparent;
+    padding: 0.45rem 0.7rem;
+    font-size: 0.8125rem;
+}
+.dark .peyvand-tool-input input,
+.dark .peyvand-tool-input select {
+    border-color: rgb(55 65 81);
+    color: rgb(243 244 246);
+    background: rgb(17 24 39);
+}
+</style>
+
+<script>
+function confirmWalletPost(form) {
+    var postBox = form.querySelector('input[name="post_to_wallet"]');
+    var dryBox = form.querySelector('input[name="dry_run"]');
+    if (postBox && postBox.checked && dryBox && !dryBox.checked) {
+        return window.confirm("{{ labels.wallet_confirm|escapejs }}");
+    }
+    return true;
+}
+</script>
+{% endblock %}

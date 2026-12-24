@@ -20,6 +20,7 @@ from rest_framework_simplejwt.views import (
     TokenObtainPairView,
     TokenRefreshView,
 )
+from .admin_tools import admin_tools_view
 from .views import home
 
 from drf_spectacular.views import (
@@ -31,6 +32,7 @@ from drf_spectacular.views import (
 
 urlpatterns = [
     path("i18n/", include("django.conf.urls.i18n")),
+    path("admin/tools/", admin_tools_view, name="admin-tools"),
     path('admin/', admin.site.urls),
     path(
         "api/auth/token/",
