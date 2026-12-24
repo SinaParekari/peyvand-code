@@ -287,7 +287,7 @@ def notify_topup_completed(*, wallet_top_up) -> None:
         action_url="/wallet",
         metadata={
             "topup_id": wallet_top_up.pk,
-            "reference_code": wallet_top_up.reference_code,
+            "reference_code": str(wallet_top_up.reference_code),
             "amount": str(wallet_top_up.amount),
         },
         dedupe_key=f"topup:{wallet_top_up.pk}:success",
@@ -312,7 +312,7 @@ def notify_topup_failed(*, wallet_top_up, expired: bool = False) -> None:
         action_url=f"/wallet/top-up/{wallet_top_up.pk}",
         metadata={
             "topup_id": wallet_top_up.pk,
-            "reference_code": wallet_top_up.reference_code,
+            "reference_code": str(wallet_top_up.reference_code),
         },
         dedupe_key=f"topup:{wallet_top_up.pk}:failed",
     )

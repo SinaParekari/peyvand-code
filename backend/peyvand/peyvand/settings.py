@@ -464,6 +464,11 @@ LOGGING = {
             "level": LOG_LEVEL,
             "propagate": False,
         },
+        "Wallet": {
+            "handlers": _active_handlers,
+            "level": LOG_LEVEL,
+            "propagate": False,
+        },
         "Notification": {
             "handlers": _active_handlers,
             "level": LOG_LEVEL,

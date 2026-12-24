@@ -1,4 +1,5 @@
 
+import logging
 from django.db import transaction, IntegrityError
 from decimal import Decimal
 
@@ -14,6 +15,7 @@ from django.utils import timezone
 
 
 User = get_user_model()
+logger = logging.getLogger(__name__)
 
 
 #region wallet services
@@ -58,6 +60,12 @@ def expire_topups() -> int:
     for topup in expired_list:
         notify_topup_failed(wallet_top_up=topup, expired=True)
 
+    logger.info(
+        "wallet.topups_expired count=%s topup_ids=%s",
+        updated_count,
+        expired_ids,
+    )
+
     return updated_count
 
 @transaction.atomic
@@ -65,6 +73,13 @@ def create_wallet(member: MemberProfile) -> Wallet:
     wallet, created = Wallet.objects.get_or_create(
         member=member,
     )
+
+    if created:
+        logger.info(
+            "wallet.created wallet_id=%s member_id=%s",
+            wallet.pk,
+            member.pk,
+        )
 
     return wallet
 
@@ -96,6 +111,14 @@ def validate_sufficient_balance(
         raise ValidationError("Transaction amount must be greater than zero.")
 
     if wallet.balance < amount:
+        logger.warning(
+            "wallet.insufficient_balance wallet_id=%s member_id=%s "
+            "balance=%s required=%s",
+            wallet.pk,
+            wallet.member_id,
+            wallet.balance,
+            amount,
+        )
         raise ValidationError("Insufficient wallet balance.")
 
 def create_ledger_entry(
@@ -210,14 +233,40 @@ def process_wallet_transaction(
         )
 
         if not same_transaction:
+            logger.warning(
+                "wallet.tx_idempotency_conflict wallet_id=%s "
+                "idempotency_key=%s source_type=%s source_id=%s",
+                wallet.pk,
+                idempotency_key,
+                source_type,
+                source_id,
+            )
             raise ValidationError(
                 "Idempotency key already exists with different transaction data."
             )
 
+        logger.info(
+            "wallet.tx_idempotency_hit wallet_id=%s entry_id=%s "
+            "idempotency_key=%s",
+            wallet.pk,
+            existing_entry.pk,
+            idempotency_key,
+        )
         return existing_entry
 
     # Validate wallet status.
     if not wallet.is_active:
+        logger.warning(
+            "wallet.tx_rejected wallet_id=%s member_id=%s "
+            "reason=wallet_inactive entry_type=%s amount=%s "
+            "source_type=%s source_id=%s",
+            wallet.pk,
+            wallet.member_id,
+            entry_type,
+            amount,
+            source_type,
+            source_id,
+        )
         raise ValidationError("Wallet is inactive.")
 
     # Calculate new balance.
@@ -280,6 +329,21 @@ def process_wallet_transaction(
     # Update wallet balance.
     wallet.balance = new_balance
     wallet.save(update_fields=["balance", "updated_at"])
+
+    logger.info(
+        "wallet.tx_completed entry_id=%s wallet_id=%s member_id=%s "
+        "entry_type=%s amount=%s balance_after=%s source_type=%s "
+        "source_id=%s actor_id=%s",
+        ledger_entry.pk,
+        wallet.pk,
+        wallet.member_id,
+        entry_type,
+        amount,
+        new_balance,
+        source_type,
+        source_id,
+        getattr(actor, "pk", None),
+    )
 
     return ledger_entry
 
@@ -361,6 +425,15 @@ def create_topup_request(
         amount=amount,
         status=WalletTopUp.Status.PENDING,
     )
+
+    logger.info(
+        "wallet.topup_created topup_id=%s wallet_id=%s member_id=%s amount=%s",
+        wallet_top_up.pk,
+        wallet.pk,
+        wallet.member_id,
+        amount,
+    )
+
     return wallet_top_up
 
 @transaction.atomic
@@ -440,6 +513,16 @@ def complete_topup(
     from Notification.services import notify_topup_completed
     notify_topup_completed(wallet_top_up=wallet_top_up)
 
+    logger.info(
+        "wallet.topup_completed topup_id=%s wallet_id=%s payment_id=%s "
+        "amount=%s actor_id=%s",
+        wallet_top_up.pk,
+        wallet_top_up.wallet_id,
+        payment.pk,
+        wallet_top_up.amount,
+        getattr(actor, "pk", None),
+    )
+
     return wallet_top_up
 
 @transaction.atomic
@@ -470,6 +553,17 @@ def cancel_topup(
 
     wallet_top_up.save(
         update_fields=["status"]
+    )
+
+    clean_reason = " ".join(reason.split())[:120] if reason else "-"
+    logger.warning(
+        "wallet.topup_cancelled topup_id=%s wallet_id=%s amount=%s "
+        "actor_id=%s reason=%r",
+        wallet_top_up.pk,
+        wallet_top_up.wallet_id,
+        wallet_top_up.amount,
+        getattr(actor, "pk", None),
+        clean_reason,
     )
 
     return wallet_top_up
@@ -521,6 +615,13 @@ def fail_topup(
     from Notification.services import notify_topup_failed
     notify_topup_failed(wallet_top_up=wallet_top_up, expired=True)
 
+    logger.warning(
+        "wallet.topup_failed topup_id=%s wallet_id=%s amount=%s expired=True",
+        wallet_top_up.pk,
+        wallet_top_up.wallet_id,
+        wallet_top_up.amount,
+    )
+
     return wallet_top_up
 
 @transaction.atomic
@@ -559,6 +660,13 @@ def fail_topup_immediately(
 
     from Notification.services import notify_topup_failed
     notify_topup_failed(wallet_top_up=wallet_top_up, expired=False)
+
+    logger.warning(
+        "wallet.topup_failed topup_id=%s wallet_id=%s amount=%s expired=False",
+        wallet_top_up.pk,
+        wallet_top_up.wallet_id,
+        wallet_top_up.amount,
+    )
 
     return wallet_top_up
 #endregion
