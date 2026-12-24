@@ -344,6 +344,28 @@ class OrderAdmin(ExportMixin, ModelAdmin):
                             actor=request.user,
                         )
 
+                    from Notification.services import (
+                        notify_order_cancelled,
+                        notify_order_delivered,
+                        notify_order_paid,
+                        notify_order_processing,
+                        notify_order_shipped,
+                    )
+
+                    if new_status == Order.Status.PAID:
+                        notify_order_paid(order=locked)
+                    elif new_status == Order.Status.PROCESSING:
+                        notify_order_processing(order=locked)
+                    elif new_status == Order.Status.SHIPPED:
+                        notify_order_shipped(order=locked)
+                    elif new_status == Order.Status.DELIVERED:
+                        notify_order_delivered(order=locked)
+                    elif new_status == Order.Status.CANCELLED:
+                        notify_order_cancelled(
+                            order=locked,
+                            reason="تغییر وضعیت دستی توسط مدیر.",
+                        )
+
             # Keep obj synced with DB values set by the service layer.
             obj.refresh_from_db()
         except ValidationError as exc:

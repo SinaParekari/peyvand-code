@@ -45,9 +45,20 @@ def expire_topups() -> int:
         )
     )
 
-    return expired_topups.update(
+    expired_list = list(expired_topups.select_related("wallet__member"))
+    if not expired_list:
+        return 0
+
+    expired_ids = [t.pk for t in expired_list]
+    updated_count = WalletTopUp.objects.filter(pk__in=expired_ids).update(
         status=WalletTopUp.Status.FAILED
     )
+
+    from Notification.services import notify_topup_failed
+    for topup in expired_list:
+        notify_topup_failed(wallet_top_up=topup, expired=True)
+
+    return updated_count
 
 @transaction.atomic
 def create_wallet(member: MemberProfile) -> Wallet:
@@ -426,6 +437,9 @@ def complete_topup(
         update_fields=["status", "paid_at"]
     )
 
+    from Notification.services import notify_topup_completed
+    notify_topup_completed(wallet_top_up=wallet_top_up)
+
     return wallet_top_up
 
 @transaction.atomic
@@ -504,6 +518,9 @@ def fail_topup(
         update_fields=["status"]
     )
 
+    from Notification.services import notify_topup_failed
+    notify_topup_failed(wallet_top_up=wallet_top_up, expired=True)
+
     return wallet_top_up
 
 @transaction.atomic
@@ -539,6 +556,9 @@ def fail_topup_immediately(
     wallet_top_up.status = WalletTopUp.Status.FAILED
 
     wallet_top_up.save(update_fields=["status"])
+
+    from Notification.services import notify_topup_failed
+    notify_topup_failed(wallet_top_up=wallet_top_up, expired=False)
 
     return wallet_top_up
 #endregion

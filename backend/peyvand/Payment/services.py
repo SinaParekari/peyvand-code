@@ -749,6 +749,9 @@ def confirm_payment(
             },
         )
 
+        from Notification.services import notify_order_paid
+        notify_order_paid(order=order)
+
     # Confirm WalletTopUp payment
     elif payment.wallet_top_up_id is not None:
 
@@ -830,6 +833,9 @@ def mark_payment_failed(
             "failure_reason_message",
         ]
     )
+
+    from Notification.services import notify_payment_failed
+    notify_payment_failed(payment=payment)
 
     return payment
 
@@ -1180,6 +1186,9 @@ def approve_payout(
         "updated_at",
     ])
 
+    from Notification.services import notify_payout_approved
+    notify_payout_approved(payout_request=payout_request)
+
     return payout_request
 
 @transaction.atomic
@@ -1228,6 +1237,9 @@ def reject_payout(
         "updated_at",
     ])
 
+    from Notification.services import notify_payout_rejected
+    notify_payout_rejected(payout_request=payout_request, reason=reason)
+
     return payout_request
 
 @transaction.atomic
@@ -1258,6 +1270,9 @@ def mark_payout_as_paid(
         "paid_at",
         "updated_at",
     ])
+
+    from Notification.services import notify_payout_paid
+    notify_payout_paid(payout_request=payout_request)
 
     return payout_request
 
@@ -1309,6 +1324,9 @@ def mark_payout_as_failed(
         "failed_at",
         "updated_at",
     ])
+
+    from Notification.services import notify_payout_failed
+    notify_payout_failed(payout_request=payout_request, reason=reason)
 
     return payout_request
 #endregion

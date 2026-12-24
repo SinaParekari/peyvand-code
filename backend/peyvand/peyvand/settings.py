@@ -66,7 +66,8 @@ INSTALLED_APPS = [
     "Commission",
     "Wallet",
     "Payment",
-    "History"
+    "History",
+    "Notification",
 ]
 
 MIDDLEWARE = [
@@ -396,6 +397,11 @@ UNFOLD = {
                         "title": tr_lazy("گروه‌ها", "Groups"),
                         "icon": "admin_panel_settings",
                         "link": reverse_lazy("admin:auth_group_changelist"),
+                    },
+                    {
+                        "title": tr_lazy("اعلان‌ها", "Notifications"),
+                        "icon": "notifications",
+                        "link": reverse_lazy("admin:Notification_notification_changelist"),
                     },
                 ],
             },

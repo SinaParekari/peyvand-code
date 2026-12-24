@@ -1,11 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { INITIAL_NOTIFICATIONS } from '../data/mock/memberData.js';
 import { customerApiService } from '../services/customerApiService.js';
 import { orderApiService } from '../services/orderApiService.js';
 import { walletApiService } from '../services/walletApiService.js';
 import { payoutApiService } from '../services/payoutApiService.js';
 import { networkApiService } from '../services/networkApiService.js';
 import { commissionApiService } from '../services/commissionApiService.js';
+import { notificationApiService } from '../services/notificationApiService.js';
 import { authService } from '../services/authService.js';
 import { setAuthFailureHandler } from '../services/apiClient.js';
 import { USER_ROLES, evaluateMemberAccess } from '../utils/authValidators.js';
@@ -84,7 +84,9 @@ function mergeUserIntoProfile(prevProfile, user) {
 export function MemberAppProvider({ children }) {
   const [profile, setProfile] = useState(EMPTY_PROFILE);
   const [profileMetaLoading, setProfileMetaLoading] = useState(false);
-  const [notifications, setNotifications] = useState(INITIAL_NOTIFICATIONS);
+  const [notifications, setNotifications] = useState([]);
+  const [unreadNotificationsCount, setUnreadNotificationsCount] = useState(0);
+  const [notificationsLoading, setNotificationsLoading] = useState(false);
   const [customers, setCustomers] = useState([]);
   const [customersLoading, setCustomersLoading] = useState(false);
   const [customersError, setCustomersError] = useState('');
@@ -118,6 +120,8 @@ export function MemberAppProvider({ children }) {
     setAuthUser(null);
     setLoggedOut(true);
     setProfile(EMPTY_PROFILE);
+    setNotifications([]);
+    setUnreadNotificationsCount(0);
     setCustomers([]);
     setCustomersError('');
     setOrders([]);
@@ -129,6 +133,25 @@ export function MemberAppProvider({ children }) {
     setTopUpRequests([]);
     setPayoutRequests([]);
     setPayoutsError('');
+  }, []);
+
+  const fetchNotifications = useCallback(async ({ silent = false } = {}) => {
+    if (!authService.hasStoredSession()) {
+      setNotifications([]);
+      setUnreadNotificationsCount(0);
+      return { ok: false, results: [], unreadCount: 0 };
+    }
+    if (!silent) setNotificationsLoading(true);
+    try {
+      const result = await notificationApiService.listNotifications({ page: 1 });
+      if (result.ok) {
+        setNotifications(result.results);
+        setUnreadNotificationsCount(result.unreadCount);
+      }
+      return result;
+    } finally {
+      if (!silent) setNotificationsLoading(false);
+    }
   }, []);
 
   const fetchProfileMeta = useCallback(async () => {
@@ -311,6 +334,8 @@ export function MemberAppProvider({ children }) {
       setAuthUser(null);
       setLoggedOut(true);
       setProfile(EMPTY_PROFILE);
+      setNotifications([]);
+      setUnreadNotificationsCount(0);
       setCustomers([]);
       setCustomersError('');
       setOrders([]);
@@ -342,6 +367,7 @@ export function MemberAppProvider({ children }) {
       });
       if (access.allowed) {
         fetchProfileMeta();
+        fetchNotifications();
         fetchCustomers({ limit: 100, offset: 0 });
         fetchOrders();
         fetchWallet();
@@ -349,7 +375,25 @@ export function MemberAppProvider({ children }) {
         fetchPayouts();
       }
     }
-  }, [authUser, fetchProfileMeta, fetchCustomers, fetchOrders, fetchWallet, fetchTransactions, fetchPayouts]);
+  }, [authUser, fetchProfileMeta, fetchNotifications, fetchCustomers, fetchOrders, fetchWallet, fetchTransactions, fetchPayouts]);
+
+  // Simple polling every 60s + refresh on window focus while authenticated
+  useEffect(() => {
+    if (!authUser) return undefined;
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        fetchNotifications({ silent: true });
+      }
+    }, 60000);
+    const handleFocus = () => {
+      fetchNotifications({ silent: true });
+    };
+    window.addEventListener('focus', handleFocus);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', handleFocus);
+    };
+  }, [authUser, fetchNotifications]);
 
   const addCustomer = useCallback(
     async (payload) => {
@@ -464,9 +508,37 @@ export function MemberAppProvider({ children }) {
     [refreshCurrentUser]
   );
 
-  const markAllNotificationsRead = useCallback(() => {
+  const markNotificationRead = useCallback(async (notificationId) => {
+    const idStr = String(notificationId);
+    let wasUnread = false;
+    setNotifications((prev) =>
+      prev.map((n) => {
+        if (n.id === idStr) {
+          if (!n.read) wasUnread = true;
+          return { ...n, read: true };
+        }
+        return n;
+      })
+    );
+    if (wasUnread) {
+      setUnreadNotificationsCount((c) => Math.max(0, c - 1));
+    }
+    const result = await notificationApiService.markRead(notificationId);
+    if (!result.ok) {
+      await fetchNotifications({ silent: true });
+    }
+    return result;
+  }, [fetchNotifications]);
+
+  const markAllNotificationsRead = useCallback(async () => {
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
-  }, []);
+    setUnreadNotificationsCount(0);
+    const result = await notificationApiService.markAllRead();
+    if (!result.ok) {
+      await fetchNotifications({ silent: true });
+    }
+    return result;
+  }, [fetchNotifications]);
 
   const value = useMemo(
     () => ({
@@ -474,6 +546,10 @@ export function MemberAppProvider({ children }) {
       profileMetaLoading,
       fetchProfileMeta,
       notifications,
+      unreadNotificationsCount,
+      notificationsLoading,
+      fetchNotifications,
+      markNotificationRead,
       customers,
       customersLoading,
       customersError,
@@ -517,6 +593,10 @@ export function MemberAppProvider({ children }) {
       profileMetaLoading,
       fetchProfileMeta,
       notifications,
+      unreadNotificationsCount,
+      notificationsLoading,
+      fetchNotifications,
+      markNotificationRead,
       customers,
       customersLoading,
       customersError,

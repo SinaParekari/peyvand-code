@@ -83,7 +83,17 @@ export function Breadcrumbs({ items }) {
 export default function Topbar({ onOpenMobileMenu, onLogout }) {
   const location = useLocation();
   const navigate = useNavigate();
-  const { profile, notifications, customers, orders, markAllNotificationsRead } = useMemberApp();
+  const {
+    profile,
+    notifications,
+    unreadNotificationsCount,
+    notificationsLoading,
+    fetchNotifications,
+    markNotificationRead,
+    customers,
+    orders,
+    markAllNotificationsRead,
+  } = useMemberApp();
 
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
@@ -109,7 +119,10 @@ export default function Topbar({ onOpenMobileMenu, onLogout }) {
     return match ? match.crumbs : [{ label: 'صفحه یافت نشد' }];
   }, [location.pathname]);
 
-  const unreadCount = notifications.filter((n) => !n.read).length;
+  const unreadCount =
+    typeof unreadNotificationsCount === 'number'
+      ? unreadNotificationsCount
+      : notifications.filter((n) => !n.read).length;
 
   const quickResults = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -242,8 +255,12 @@ export default function Topbar({ onOpenMobileMenu, onLogout }) {
           <button
             type="button"
             onClick={() => {
-              setNotifOpen((prev) => !prev);
+              const nextOpen = !notifOpen;
+              setNotifOpen(nextOpen);
               setProfileOpen(false);
+              if (nextOpen) {
+                fetchNotifications({ silent: notifications.length > 0 });
+              }
             }}
             aria-label="اعلان‌ها"
             aria-expanded={notifOpen}
@@ -272,29 +289,51 @@ export default function Topbar({ onOpenMobileMenu, onLogout }) {
                 )}
               </div>
               <div className="divide-y divide-[#E3E8F0] max-h-80 overflow-y-auto">
-                {notifications.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      setNotifOpen(false);
-                      navigate(item.route);
-                    }}
-                    className={`w-full text-start px-4 py-3 hover:bg-[#F5F7FB] transition-colors ${
-                      !item.read ? 'bg-[#3867E8]/[0.03]' : ''
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-[#182230]">{item.title}</span>
-                      <span className="text-[11px] text-[#64748B] font-numeric shrink-0">
-                        {item.date}
-                      </span>
-                    </div>
-                    <p className="text-xs text-[#64748B] mt-1 leading-relaxed">
-                      {item.description}
-                    </p>
-                  </button>
-                ))}
+                {notificationsLoading && notifications.length === 0 ? (
+                  <p className="text-xs text-[#64748B] text-center py-6">در حال دریافت اعلان‌ها...</p>
+                ) : notifications.length === 0 ? (
+                  <p className="text-xs text-[#64748B] text-center py-6">اعلانی ثبت نشده است.</p>
+                ) : (
+                  notifications.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setNotifOpen(false);
+                        if (!item.read) {
+                          markNotificationRead(item.id);
+                        }
+                        if (item.route) {
+                          navigate(item.route);
+                        }
+                      }}
+                      className={`w-full text-start px-4 py-3 hover:bg-[#F5F7FB] transition-colors ${
+                        !item.read ? 'bg-[#3867E8]/[0.05]' : ''
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="flex items-center gap-2 min-w-0">
+                          {!item.read && (
+                            <span
+                              aria-hidden="true"
+                              style={{ backgroundColor: 'var(--accent)' }}
+                              className="w-1.5 h-1.5 rounded-full shrink-0"
+                            />
+                          )}
+                          <span className={`text-xs truncate ${!item.read ? 'font-medium text-[#182230]' : 'font-normal text-[#475569]'}`}>
+                            {item.title}
+                          </span>
+                        </span>
+                        <span className="text-[11px] text-[#64748B] font-numeric shrink-0">
+                          {item.date}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#64748B] mt-1 leading-relaxed">
+                        {item.description}
+                      </p>
+                    </button>
+                  ))
+                )}
               </div>
             </div>
           )}

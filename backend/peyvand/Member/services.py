@@ -271,6 +271,10 @@ def create_member(
 
     member.save(update_fields=["tree_path"])
 
+    if sponsor is not None:
+        from Notification.services import notify_direct_referral_joined
+        notify_direct_referral_joined(sponsor=sponsor, new_member=member)
+
     return member
 
 @transaction.atomic
@@ -409,6 +413,13 @@ def change_sponsor(
         effective_from=effective_from,
     )
 
+    from Notification.services import notify_sponsor_changed
+    notify_sponsor_changed(
+        member=member,
+        old_sponsor=old_sponsor,
+        new_sponsor=new_sponsor,
+    )
+
     return log
 
 @transaction.atomic
@@ -458,6 +469,9 @@ def activate_member(
         update_fields=["membership_status", "updated_at"]
     )
 
+    from Notification.services import notify_member_activated
+    notify_member_activated(member=member)
+
     return member
 
 
@@ -499,6 +513,9 @@ def deactivate_member(
     member.save(
         update_fields=["membership_status", "updated_at"]
     )
+
+    from Notification.services import notify_member_deactivated
+    notify_member_deactivated(member=member, reason=reason)
 
     return member
 

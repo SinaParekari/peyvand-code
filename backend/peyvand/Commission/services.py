@@ -1984,10 +1984,42 @@ def finalize_cycle(
             if member.current_rank_id != new_rank_id:
                 member.current_rank = new_rank
                 member.save(update_fields=["current_rank", "updated_at"])
+                from Notification.services import notify_rank_changed
+                notify_rank_changed(
+                    member=member,
+                    cycle=locked_cycle,
+                    new_rank_name=new_rank.name if new_rank is not None else None,
+                )
 
     locked_cycle.status = MonthlyCommissionCycle.Status.COMPLETED
     locked_cycle.completed_at = timezone.now()
     locked_cycle.save(update_fields=["status", "completed_at"])
+
+    # Send one summary notification per member with commission entries in this cycle.
+    from django.db.models import Sum
+    from Notification.services import notify_cycle_finalized
+
+    cycle_totals = (
+        CommissionEntry.objects
+        .filter(cycle=locked_cycle)
+        .values("member_id")
+        .annotate(total=Sum("amount"))
+    )
+    member_map = {
+        m.pk: m
+        for m in MemberProfile.objects.filter(
+            pk__in=[row["member_id"] for row in cycle_totals]
+        )
+    }
+    for row in cycle_totals:
+        m = member_map.get(row["member_id"])
+        if m is not None:
+            notify_cycle_finalized(
+                member=m,
+                cycle=locked_cycle,
+                total_commission=row["total"] or Decimal("0"),
+                credited=post_commissions_to_wallet,
+            )
 
     return locked_cycle
 

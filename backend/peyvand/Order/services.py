@@ -382,6 +382,9 @@ def mark_order_processing(
         reason="Order moved to processing.",
     )
 
+    from Notification.services import notify_order_processing
+    notify_order_processing(order=order)
+
     return order
 
 
@@ -427,6 +430,9 @@ def mark_order_shipped(
         metadata=metadata,
     )
 
+    from Notification.services import notify_order_shipped
+    notify_order_shipped(order=order)
+
     return order
 
 
@@ -468,7 +474,8 @@ def mark_order_delivered(
         actor=actor,
     )
 
-
+    from Notification.services import notify_order_delivered
+    notify_order_delivered(order=order)
 
     return order
 
@@ -503,6 +510,9 @@ def cancel_order(
     # Save cancellation timestamp.
     order.cancelled_at = timezone.now()
     order.save(update_fields=["cancelled_at", "updated_at"])
+
+    from Notification.services import notify_order_cancelled
+    notify_order_cancelled(order=order, reason=reason)
 
     return order
 
@@ -547,6 +557,9 @@ def settle_order_retail_profit(
             description=f"Retail profit for order {order.order_number}",
             actor=actor,
         )
+
+        from Notification.services import notify_retail_profit_credited
+        notify_retail_profit_credited(order=order, amount=order.total_profit)
 
         return order
 
