@@ -16,7 +16,7 @@ services:
       retries: 10
 
   backend:
-    image: sinaparekari/peyvand-backend:v1
+    image: sinaparekari/peyvand-backend:v1.2.0
     restart: unless-stopped
     depends_on:
       db:
@@ -42,7 +42,7 @@ services:
       - "8000:8000"
 
   frontend:
-    image: sinaparekari/peyvand-frontend:v1
+    image: sinaparekari/peyvand-frontend:v1.2.0
     restart: unless-stopped
     depends_on:
       - backend
