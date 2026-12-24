@@ -1,4 +1,5 @@
 from decimal import Decimal
+import logging
 from uuid import uuid4
 import requests
 from typing import TypedDict, Any
@@ -22,6 +23,13 @@ from Member.models import MemberProfile
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 User = get_user_model()
+logger = logging.getLogger(__name__)
+
+
+def _clean_reason(reason: str | None) -> str:
+    if not reason:
+        return "-"
+    return " ".join(str(reason).split())[:120]
 
 ZIBAL_REQUEST_URL = "https://gateway.zibal.ir/v1/request"
 ZIBAL_PAYMENT_URL = "https://gateway.zibal.ir/start/{track_id}"
@@ -209,6 +217,11 @@ def create_payment_attempt(
             and existing_payment.payment_method == payment_method
             and existing_payment.provider == gateway
         ):
+            logger.info(
+                "payment.idempotency_hit payment_id=%s idempotency_key=%s",
+                existing_payment.pk,
+                idempotency_key,
+            )
             return existing_payment
 
         raise ValidationError(
@@ -224,6 +237,17 @@ def create_payment_attempt(
         payer_type=expected_payer_type,
         provider=gateway,
         idempotency_key=idempotency_key,
+    )
+
+    logger.info(
+        "payment.attempt_created payment_id=%s order_id=%s topup_id=%s "
+        "method=%s gateway=%s amount=%s",
+        payment.pk,
+        payment.order_id,
+        payment.wallet_top_up_id,
+        payment.payment_method,
+        payment.provider or "-",
+        payment.amount,
     )
 
     return payment
@@ -302,6 +326,12 @@ def initiate_order_payment(
         result = response.json()
 
     except requests.RequestException as exc:
+        logger.error(
+            "payment.zibal_request_error payment_id=%s order_id=%s error_type=%s",
+            payment.pk,
+            order.pk,
+            type(exc).__name__,
+        )
         # The request may have reached Zibal.
         # Keep payment pending until its state can be reconciled.
         raise RuntimeError(
@@ -310,6 +340,11 @@ def initiate_order_payment(
         ) from exc
 
     except ValueError as exc:
+        logger.error(
+            "payment.zibal_request_error payment_id=%s order_id=%s error_type=InvalidJSON",
+            payment.pk,
+            order.pk,
+        )
         raise RuntimeError(
             "Invalid response received from Zibal. "
             "Payment state is uncertain."
@@ -317,6 +352,12 @@ def initiate_order_payment(
 
     # Check Zibal response
     if result.get("result") != 100:
+        logger.warning(
+            "payment.zibal_request_rejected payment_id=%s order_id=%s result_code=%s",
+            payment.pk,
+            order.pk,
+            result.get("result"),
+        )
         #TODO : this save will not apply because this func is atomic, we need to mark fail the pay in view
         payment.status = Payment.Status.FAILED
         payment.save(update_fields=["status"])
@@ -328,6 +369,11 @@ def initiate_order_payment(
     track_id = result.get("trackId")
 
     if not track_id:
+        logger.error(
+            "payment.zibal_missing_track_id payment_id=%s order_id=%s",
+            payment.pk,
+            order.pk,
+        )
         raise RuntimeError(
             "Zibal response did not contain a trackId. "
             "Payment state is uncertain."
@@ -336,6 +382,14 @@ def initiate_order_payment(
     # Save Zibal transaction ID
     payment.provider_transaction_id = str(track_id)
     payment.save(update_fields=["provider_transaction_id"])
+
+    logger.info(
+        "payment.order_initiated payment_id=%s order_id=%s track_id=%s amount=%s",
+        payment.pk,
+        order.pk,
+        track_id,
+        amount,
+    )
 
     # Return payment information
     return {
@@ -415,6 +469,12 @@ def initiate_wallet_topup_payment(
         result = response.json()
 
     except (requests.RequestException, ValueError) as exc:
+        logger.error(
+            "payment.zibal_request_error payment_id=%s topup_id=%s error_type=%s",
+            payment.pk,
+            wallet_top_up.pk,
+            type(exc).__name__,
+        )
         raise PaymentInitiationError(
             message=(
                 "Could not communicate with Zibal. "
@@ -426,6 +486,11 @@ def initiate_wallet_topup_payment(
 
     # Validate response structure
     if not isinstance(result, dict):
+        logger.error(
+            "payment.zibal_request_error payment_id=%s topup_id=%s error_type=InvalidStructure",
+            payment.pk,
+            wallet_top_up.pk,
+        )
         raise PaymentInitiationError(
             message="Invalid response received from Zibal.",
             payment=payment,
@@ -434,6 +499,12 @@ def initiate_wallet_topup_payment(
 
     # Check Zibal response
     if result.get("result") != 100:
+        logger.warning(
+            "payment.zibal_request_rejected payment_id=%s topup_id=%s result_code=%s",
+            payment.pk,
+            wallet_top_up.pk,
+            result.get("result"),
+        )
         raise PaymentInitiationError(
             message=(
                 f"Zibal rejected payment request: "
@@ -447,6 +518,11 @@ def initiate_wallet_topup_payment(
     track_id = result.get("trackId")
 
     if not track_id:
+        logger.error(
+            "payment.zibal_missing_track_id payment_id=%s topup_id=%s",
+            payment.pk,
+            wallet_top_up.pk,
+        )
         raise PaymentInitiationError(
             message="Zibal response did not contain a trackId.",
             payment=payment,
@@ -458,6 +534,14 @@ def initiate_wallet_topup_payment(
 
     payment.save(
         update_fields=["provider_transaction_id"]
+    )
+
+    logger.info(
+        "payment.topup_initiated payment_id=%s topup_id=%s track_id=%s amount=%s",
+        payment.pk,
+        wallet_top_up.pk,
+        track_id,
+        amount,
     )
 
     # Return payment information
@@ -486,11 +570,13 @@ def handle_payment_callback(
     track_id = payload.get("trackId")
 
     if not track_id:
+        logger.warning("payment.callback_rejected reason=missing_track_id gateway=%s", gateway_name)
         raise ValidationError("Missing Zibal trackId.")
 
     try:
         track_id = int(track_id)
     except (TypeError, ValueError):
+        logger.warning("payment.callback_rejected reason=invalid_track_id gateway=%s", gateway_name)
         raise ValidationError("Invalid Zibal trackId.")
 
     # Find payment attempt
@@ -500,6 +586,7 @@ def handle_payment_callback(
             provider_transaction_id=str(track_id),
         )
     except Payment.DoesNotExist:
+        logger.warning("payment.callback_rejected reason=not_found track_id=%s", track_id)
         raise ValidationError("Payment attempt not found.")
 
     # Validate payment method
@@ -508,6 +595,11 @@ def handle_payment_callback(
 
     # Already settled
     if payment.status == Payment.Status.SUCCESS:
+        logger.info(
+            "payment.callback_already_processed payment_id=%s track_id=%s",
+            payment.pk,
+            track_id,
+        )
         return {
             "success": True,
             "already_processed": True,
@@ -516,12 +608,24 @@ def handle_payment_callback(
 
     # Only pending payments can be verified
     if payment.status != Payment.Status.PENDING:
+        logger.warning(
+            "payment.callback_rejected reason=not_pending payment_id=%s status=%s track_id=%s",
+            payment.pk,
+            payment.status,
+            track_id,
+        )
         raise ValidationError("Payment is not pending.")
 
     # Check callback claims
     callback_success = str(payload.get("success", ""))
 
     if callback_success not in ("1", "true", "True"):
+        logger.warning(
+            "payment.callback_not_successful payment_id=%s track_id=%s status_code=%s",
+            payment.pk,
+            track_id,
+            payload.get("status", "-"),
+        )
         return {
             "success": False,
             "payment": payment,
@@ -594,11 +698,22 @@ def verify_payment(
         result = response.json()
 
     except requests.RequestException as exc:
+        logger.error(
+            "payment.zibal_verify_error payment_id=%s track_id=%s error_type=%s",
+            payment.pk,
+            payment.provider_transaction_id,
+            type(exc).__name__,
+        )
         raise RuntimeError(
             "Could not communicate with Zibal."
         ) from exc
 
     except ValueError as exc:
+        logger.error(
+            "payment.zibal_verify_error payment_id=%s track_id=%s error_type=InvalidJSON",
+            payment.pk,
+            payment.provider_transaction_id,
+        )
         raise RuntimeError(
             "Invalid response received from Zibal."
         ) from exc
@@ -607,6 +722,12 @@ def verify_payment(
     result_code = result.get("result")
 
     if result_code == 100:
+        logger.info(
+            "payment.verified payment_id=%s track_id=%s result_code=100 amount=%s",
+            payment.pk,
+            payment.provider_transaction_id,
+            result.get("amount"),
+        )
         return {
             "success": True,
             "already_verified": False,
@@ -618,6 +739,11 @@ def verify_payment(
         }
 
     if result_code == 201:
+        logger.warning(
+            "payment.verify_already_verified payment_id=%s track_id=%s result_code=201",
+            payment.pk,
+            payment.provider_transaction_id,
+        )
         return {
             "success": False,
             "already_verified": True,
@@ -626,6 +752,11 @@ def verify_payment(
         }
 
     if result_code == 202:
+        logger.warning(
+            "payment.verify_failed payment_id=%s track_id=%s result_code=202",
+            payment.pk,
+            payment.provider_transaction_id,
+        )
         return {
             "success": False,
             "already_verified": False,
@@ -633,6 +764,12 @@ def verify_payment(
             "raw_response": result,
         }
 
+    logger.warning(
+        "payment.verify_rejected payment_id=%s track_id=%s result_code=%s",
+        payment.pk,
+        payment.provider_transaction_id,
+        result_code,
+    )
     raise ValidationError(
         f"Zibal verification failed: "
         f"{result.get('message', 'Unknown error')}"
@@ -657,6 +794,10 @@ def confirm_payment(
 
     # Handle already confirmed payment
     if payment.status == Payment.Status.SUCCESS:
+        logger.info(
+            "payment.confirm_skipped payment_id=%s reason=already_success",
+            payment.pk,
+        )
         return payment
 
     if payment.status != Payment.Status.PENDING:
@@ -752,6 +893,16 @@ def confirm_payment(
         from Notification.services import notify_order_paid
         notify_order_paid(order=order)
 
+        logger.info(
+            "payment.order_confirmed payment_id=%s order_id=%s track_id=%s "
+            "amount=%s actor_id=%s",
+            payment.pk,
+            order.pk,
+            payment.provider_transaction_id or "-",
+            payment.amount,
+            getattr(actor, "pk", None),
+        )
+
     # Confirm WalletTopUp payment
     elif payment.wallet_top_up_id is not None:
 
@@ -766,6 +917,16 @@ def confirm_payment(
             wallet_top_up=payment.wallet_top_up,
             payment=payment,
             actor=actor,
+        )
+
+        logger.info(
+            "payment.topup_confirmed payment_id=%s topup_id=%s track_id=%s "
+            "amount=%s actor_id=%s",
+            payment.pk,
+            payment.wallet_top_up_id,
+            payment.provider_transaction_id or "-",
+            payment.amount,
+            getattr(actor, "pk", None),
         )
 
     else:
@@ -836,6 +997,17 @@ def mark_payment_failed(
 
     from Notification.services import notify_payment_failed
     notify_payment_failed(payment=payment)
+
+    logger.warning(
+        "payment.marked_failed payment_id=%s order_id=%s topup_id=%s "
+        "reason_code=%s reason_message=%r actor_id=%s",
+        payment.pk,
+        payment.order_id,
+        payment.wallet_top_up_id,
+        payment.failure_reason_code,
+        _clean_reason(payment.failure_reason_message),
+        getattr(actor, "pk", None),
+    )
 
     return payment
 
@@ -924,6 +1096,12 @@ def reconcile_payment(
             actor=actor,
         )
 
+        logger.info(
+            "payment.reconcile_result payment_id=%s track_id=%s reconciled=True outcome=confirmed",
+            payment.pk,
+            payment.provider_transaction_id,
+        )
+
         return {
             "success": True,
             "reconciled": True,
@@ -933,6 +1111,11 @@ def reconcile_payment(
 
     # Handle already verified payment
     if verification_result.get("already_verified"):
+        logger.warning(
+            "payment.reconcile_result payment_id=%s track_id=%s reconciled=False outcome=already_verified",
+            payment.pk,
+            payment.provider_transaction_id,
+        )
 
         return {
             "success": False,
@@ -960,6 +1143,12 @@ def reconcile_payment(
             actor=actor,
         )
 
+        logger.warning(
+            "payment.reconcile_result payment_id=%s track_id=%s reconciled=True outcome=failed",
+            payment.pk,
+            payment.provider_transaction_id,
+        )
+
         return {
             "success": False,
             "reconciled": True,
@@ -968,6 +1157,12 @@ def reconcile_payment(
         }
 
     # Unknown result: keep payment pending
+    logger.warning(
+        "payment.reconcile_result payment_id=%s track_id=%s reconciled=False outcome=uncertain result_code=%s",
+        payment.pk,
+        payment.provider_transaction_id,
+        result_code,
+    )
     return {
         "success": False,
         "reconciled": False,
@@ -1134,6 +1329,14 @@ def create_payout_request(
         "updated_at",
     ])
 
+    logger.info(
+        "payout.requested payout_id=%s member_id=%s amount=%s actor_id=%s",
+        payout_request.pk,
+        member.pk,
+        amount,
+        getattr(actor, "pk", None),
+    )
+
     return payout_request
 
 @transaction.atomic
@@ -1189,6 +1392,14 @@ def approve_payout(
     from Notification.services import notify_payout_approved
     notify_payout_approved(payout_request=payout_request)
 
+    logger.info(
+        "payout.approved payout_id=%s member_id=%s amount=%s actor_id=%s",
+        payout_request.pk,
+        payout_request.member_id,
+        payout_request.amount,
+        getattr(actor, "pk", None),
+    )
+
     return payout_request
 
 @transaction.atomic
@@ -1240,6 +1451,15 @@ def reject_payout(
     from Notification.services import notify_payout_rejected
     notify_payout_rejected(payout_request=payout_request, reason=reason)
 
+    logger.warning(
+        "payout.rejected payout_id=%s member_id=%s amount=%s actor_id=%s reason=%r",
+        payout_request.pk,
+        payout_request.member_id,
+        payout_request.amount,
+        getattr(actor, "pk", None),
+        _clean_reason(reason),
+    )
+
     return payout_request
 
 @transaction.atomic
@@ -1273,6 +1493,14 @@ def mark_payout_as_paid(
 
     from Notification.services import notify_payout_paid
     notify_payout_paid(payout_request=payout_request)
+
+    logger.info(
+        "payout.paid payout_id=%s member_id=%s amount=%s actor_id=%s",
+        payout_request.pk,
+        payout_request.member_id,
+        payout_request.amount,
+        getattr(actor, "pk", None),
+    )
 
     return payout_request
 
@@ -1327,6 +1555,15 @@ def mark_payout_as_failed(
 
     from Notification.services import notify_payout_failed
     notify_payout_failed(payout_request=payout_request, reason=reason)
+
+    logger.warning(
+        "payout.failed payout_id=%s member_id=%s amount=%s actor_id=%s reason=%r",
+        payout_request.pk,
+        payout_request.member_id,
+        payout_request.amount,
+        getattr(actor, "pk", None),
+        _clean_reason(reason),
+    )
 
     return payout_request
 #endregion
