@@ -152,12 +152,12 @@ Official PEYVAND Docker images:
 
 **Backend**
 ```bash
-docker pull sinaparekari/peyvand-backend:v1
+docker pull sinaparekari/peyvand-backend:v1.2.0
 ```
 
 **Frontend**
 ```bash
-docker pull sinaparekari/peyvand-frontend:v1
+docker pull sinaparekari/peyvand-frontend:v1.2.0
 ```
 
 ## Useful Docker Commands
