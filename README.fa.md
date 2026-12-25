@@ -157,13 +157,13 @@ docker compose exec backend python manage.py createsuperuser
 **Backend**
 
 ```bash
-docker pull sinaparekari/peyvand-backend:v1
+docker pull sinaparekari/peyvand-backend:v1.2.0
 ```
 
 **Frontend**
 
 ```bash
-docker pull sinaparekari/peyvand-frontend:v1
+docker pull sinaparekari/peyvand-frontend:v1.2.0
 ```
 
 ## دستورات کاربردی Docker
